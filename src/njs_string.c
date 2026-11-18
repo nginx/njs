@@ -1166,7 +1166,7 @@ njs_string_slice(njs_vm_t *vm, njs_value_t *retval,
 
 static njs_int_t
 njs_string_prototype_char_code_at(njs_vm_t *vm, njs_value_t *args,
-    njs_uint_t nargs, njs_index_t unused, njs_value_t *retval)
+    njs_uint_t nargs, njs_index_t is_point, njs_value_t *retval)
 {
     double                num;
     size_t                length;
@@ -1190,6 +1190,11 @@ njs_string_prototype_char_code_at(njs_vm_t *vm, njs_value_t *args,
     }
 
     if (njs_slow_path(index < 0 || index >= (int64_t) length)) {
+        if (is_point) {
+            njs_set_undefined(retval);
+            return NJS_OK;
+        }
+
         num = NAN;
         goto done;
     }
@@ -3459,7 +3464,7 @@ static const njs_object_prop_init_t  njs_string_prototype_properties[] =
                             njs_string_prototype_char_code_at, 1, 0),
 
     NJS_DECLARE_PROP_NATIVE(STRING_codePointAt,
-                            njs_string_prototype_char_code_at, 1, 0),
+                            njs_string_prototype_char_code_at, 1, 1),
 
     NJS_DECLARE_PROP_NATIVE(STRING_indexOf, njs_string_prototype_index_of,
                             1, 0),
