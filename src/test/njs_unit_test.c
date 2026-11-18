@@ -9219,6 +9219,35 @@ static njs_unit_test_t  njs_test[] =
     { njs_str("'abc'.charCodeAt(undefined)"),
       njs_str("97") },
 
+    { njs_str("''.codePointAt(1)"),
+      njs_str("undefined") },
+
+    { njs_str("'abc'.codePointAt(3)"),
+      njs_str("undefined") },
+
+    { njs_str("'a'.codePointAt(-1)"),
+      njs_str("undefined") },
+
+    { njs_str("'a'.codePointAt(Infinity)"),
+      njs_str("undefined") },
+
+    { njs_str("'a'.codePointAt(-Infinity)"),
+      njs_str("undefined") },
+
+    { njs_str("'аб'.codePointAt(2)"),
+      njs_str("undefined") },
+
+    { njs_str("'abc'.codePointAt({valueOf() { return 3; }})"),
+      njs_str("undefined") },
+
+    { njs_str("['abc'.codePointAt(), 'abc'.codePointAt(NaN),"
+              " 'abc'.codePointAt(1.9), 'аб'.codePointAt(1)]"),
+      njs_str("97,97,98,1073") },
+
+    { njs_str("[''.charCodeAt(1), 'a'.charCodeAt(-1),"
+              " 'a'.charCodeAt(Infinity), 'аб'.charCodeAt(2)]"),
+      njs_str("NaN,NaN,NaN,NaN") },
+
     { njs_str("var a = 'abcdef'; a.3"),
       njs_str("SyntaxError: Unexpected token \".3\"") },
 
