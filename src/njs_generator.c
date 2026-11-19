@@ -549,10 +549,10 @@ static njs_int_t njs_generate_call_argument_expressions(njs_vm_t *vm,
     njs_generator_t *generator, njs_parser_node_t *node);
 static njs_int_t njs_generate_call_argument_expressions_after(njs_vm_t *vm,
     njs_generator_t *generator, njs_parser_node_t *node);
-static njs_bool_t njs_generate_argument_aliases_mutable_slot(
+static njs_parser_node_t *njs_generate_mutable_slot_alias(
     njs_parser_node_t *node);
 static njs_bool_t njs_generate_argument_index_is_mutable(njs_index_t index);
-static njs_bool_t njs_generate_argument_uses_index(njs_parser_node_t *node,
+static njs_parser_node_t *njs_generate_index_alias(njs_parser_node_t *node,
     njs_index_t index);
 static njs_bool_t njs_generate_argument_may_observe_effect(
     njs_vm_t *vm, njs_parser_node_t *node);
@@ -5627,7 +5627,7 @@ njs_generate_call_argument_expressions_after(njs_vm_t *vm,
         return njs_generator_stack_pop(vm, generator, NULL);
     }
 
-    if (njs_generate_argument_aliases_mutable_slot(node->left)
+    if (njs_generate_mutable_slot_alias(node->left) != NULL
         && njs_generate_argument_suffix_may_observe_effect(vm, node->right))
     {
         ret = njs_generate_capture_stable_value(vm, generator, node->left);
@@ -5645,28 +5645,28 @@ njs_generate_call_argument_expressions_after(njs_vm_t *vm,
 }
 
 
-static njs_bool_t
-njs_generate_argument_aliases_mutable_slot(njs_parser_node_t *node)
+static njs_parser_node_t *
+njs_generate_mutable_slot_alias(njs_parser_node_t *node)
 {
     njs_index_t  index;
 
     njs_assert(node != NULL);
 
     if (node->temporary) {
-        return 0;
+        return NULL;
     }
 
     if (node->token_type == NJS_TOKEN_THIS) {
-        return 0;
+        return NULL;
     }
 
     index = node->index;
 
     if (!njs_generate_argument_index_is_mutable(index)) {
-        return 0;
+        return NULL;
     }
 
-    return njs_generate_argument_uses_index(node, index);
+    return njs_generate_index_alias(node, index);
 }
 
 
@@ -5687,9 +5687,11 @@ njs_generate_argument_index_is_mutable(njs_index_t index)
 }
 
 
-static njs_bool_t
-njs_generate_argument_uses_index(njs_parser_node_t *node, njs_index_t index)
+static njs_parser_node_t *
+njs_generate_index_alias(njs_parser_node_t *node, njs_index_t index)
 {
+    njs_parser_node_t  *alias;
+
     njs_assert(node != NULL);
 
     if (node->index == index
@@ -5697,22 +5699,21 @@ njs_generate_argument_uses_index(njs_parser_node_t *node, njs_index_t index)
             || node->token_type == NJS_TOKEN_ARGUMENTS
             || node->token_type == NJS_TOKEN_EVAL))
     {
-        return 1;
+        return node;
     }
 
-    if (node->left != NULL && node->left->index == index
-        && njs_generate_argument_uses_index(node->left, index))
-    {
-        return 1;
+    if (node->left != NULL && node->left->index == index) {
+        alias = njs_generate_index_alias(node->left, index);
+        if (alias != NULL) {
+            return alias;
+        }
     }
 
-    if (node->right != NULL && node->right->index == index
-        && njs_generate_argument_uses_index(node->right, index))
-    {
-        return 1;
+    if (node->right != NULL && node->right->index == index) {
+        return njs_generate_index_alias(node->right, index);
     }
 
-    return 0;
+    return NULL;
 }
 
 
