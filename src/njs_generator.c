@@ -356,7 +356,7 @@ static njs_int_t njs_generate_for_end(njs_vm_t *vm, njs_generator_t *generator,
     njs_parser_node_t *node);
 static njs_int_t njs_generate_for_let_update(njs_vm_t *vm,
     njs_generator_t *generator, njs_parser_node_t *node);
-static njs_int_t njs_generate_for_resolve_closure(njs_vm_t *vm,
+static njs_int_t njs_generate_resolve_closures(njs_vm_t *vm,
     njs_generator_t *generator, njs_parser_node_t *node);
 static njs_int_t njs_generate_for_in_statement(njs_vm_t *vm,
     njs_generator_t *generator, njs_parser_node_t *node);
@@ -2040,16 +2040,6 @@ njs_generate_for_init(njs_vm_t *vm, njs_generator_t *generator,
 
     condition = node->right->left;
 
-    /*
-     * Closures can occur in conditional and loop updates.  This must be
-     * foreseen in order to generate optimized code for let updates.
-     */
-
-    ret = njs_generate_for_resolve_closure(vm, generator, condition);
-    if (njs_slow_path(ret != NJS_OK)) {
-        return ret;
-    }
-
     ctx->jump_offset = 0;
 
     if (condition != NULL) {
@@ -2088,11 +2078,6 @@ njs_generate_for_body(njs_vm_t *vm, njs_generator_t *generator,
 
     init = node->left;
     update = node->right->right->right;
-
-    ret = njs_generate_for_resolve_closure(vm, generator, update);
-    if (njs_slow_path(ret != NJS_OK)) {
-        return ret;
-    }
 
     njs_generate_patch_block(vm, generator, generator->block,
                              NJS_GENERATOR_CONTINUATION);
@@ -2230,7 +2215,7 @@ njs_generate_for_let_update(njs_vm_t *vm, njs_generator_t *generator,
 
 
 static njs_int_t
-njs_generate_for_resolve_closure_cb(njs_vm_t *vm, njs_parser_node_t *node,
+njs_generate_resolve_closures_cb(njs_vm_t *vm, njs_parser_node_t *node,
     void *unused)
 {
     njs_bool_t      closure;
@@ -2253,11 +2238,11 @@ njs_generate_for_resolve_closure_cb(njs_vm_t *vm, njs_parser_node_t *node,
 
 
 static njs_int_t
-njs_generate_for_resolve_closure(njs_vm_t *vm, njs_generator_t *generator,
+njs_generate_resolve_closures(njs_vm_t *vm, njs_generator_t *generator,
     njs_parser_node_t *node)
 {
     return njs_parser_traverse(vm, generator->mem_pool, node, NULL,
-                               njs_generate_for_resolve_closure_cb);
+                               njs_generate_resolve_closures_cb);
 }
 
 
@@ -5042,6 +5027,18 @@ njs_generate_scope(njs_vm_t *vm, njs_generator_t *generator,
 
     generator->code_start = p;
     generator->code_end = p;
+
+    /*
+     * Nested functions are generated when they are reached, so captures
+     * have to be found before code generation relies on them.
+     */
+
+    if (generator->depth == 0) {
+        ret = njs_generate_resolve_closures(vm, generator, scope->top);
+        if (njs_slow_path(ret != NJS_OK)) {
+            return NULL;
+        }
+    }
 
     nargs = njs_generate_lambda_variables(vm, generator, scope->top);
     if (njs_slow_path(nargs < NJS_OK)) {
