@@ -2536,12 +2536,17 @@ qjs_webcrypto_derive(JSContext *cx, JSValueConst this_val, int argc,
             goto fail;
         }
 
-        if (JS_ToInt64(cx, &iterations, ret) < 0) {
+        if (qjs_value_to_integer(cx, ret, &iterations) < 0) {
             JS_FreeValue(cx, ret);
             goto fail;
         }
 
         JS_FreeValue(cx, ret);
+
+        if (iterations < 1 || iterations > INT_MAX) {
+            JS_ThrowTypeError(cx, "PBKDF2 iterations is out of range");
+            goto fail;
+        }
 
         md = qjs_algorithm_hash_digest(hash);
 
