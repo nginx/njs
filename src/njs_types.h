@@ -116,6 +116,9 @@ typedef pid_t          njs_pid_t;
 #define NJS_INT32_T_LEN      njs_length("-2147483648")
 #define NJS_INT64_T_LEN      njs_length("-9223372036854775808")
 
+#define NJS_INT64_DBL_MIN    (-9.223372036854776e+18) /* closest to INT64_MIN */
+#define NJS_INT64_DBL_MAX    (9.223372036854776e+18) /* closest to INT64_MAX */
+
 #define NJS_DOUBLE_LEN       (1 + DBL_MAX_10_EXP)
 
 #define NJS_MAX_ERROR_STR    2048

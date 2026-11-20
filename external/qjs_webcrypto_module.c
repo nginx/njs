@@ -6,6 +6,7 @@
 
 
 #include <qjs.h>
+#include <math.h>
 #include <njs_sprintf.h>
 #include "njs_openssl.h"
 
@@ -141,6 +142,7 @@ static JSValue qjs_cipher_aes_cbc(JSContext *cx, njs_str_t *data,
 static JSValue qjs_cipher_aes_kw(JSContext *cx, njs_str_t *data,
     qjs_webcrypto_key_t *key, int encrypt);
 #endif
+static int qjs_value_to_integer(JSContext *cx, JSValueConst val, int64_t *dst);
 static int qjs_derive_key_length(JSContext *cx,
     qjs_webcrypto_algorithm_t *dalg, int64_t length);
 static JSValue qjs_derive_ecdh(JSContext *cx, JSValueConst *argv, int argc,
@@ -2072,6 +2074,32 @@ qjs_export_raw_ec(JSContext *cx, qjs_webcrypto_key_t *key)
 
 
 static int
+qjs_value_to_integer(JSContext *cx, JSValueConst val, int64_t *dst)
+{
+    double  num;
+
+    if (JS_ToFloat64(cx, &num, val) < 0) {
+        return -1;
+    }
+
+    if (isnan(num)) {
+        *dst = 0;
+
+    } else if (num < NJS_INT64_DBL_MIN) {
+        *dst = INT64_MIN;
+
+    } else if (num >= NJS_INT64_DBL_MAX) {
+        *dst = INT64_MAX;
+
+    } else {
+        *dst = (int64_t) num;
+    }
+
+    return 0;
+}
+
+
+static int
 qjs_derive_key_length(JSContext *cx, qjs_webcrypto_algorithm_t *dalg,
     int64_t length)
 {
@@ -2148,18 +2176,33 @@ qjs_derive_ecdh(JSContext *cx, JSValueConst *argv, int argc, int derive_key,
         }
 
     } else {
+        if (JS_IsNull(dobject) || JS_IsUndefined(dobject)) {
+            JS_ThrowTypeError(cx, "deriveBits length is not provided");
+            goto fail;
+        }
+
         dalg = NULL;
         value = JS_DupValue(cx, dobject);
     }
 
-    if (JS_ToInt64(cx, &length, value) < 0) {
+    if (qjs_value_to_integer(cx, value, &length) < 0) {
         JS_FreeValue(cx, value);
         goto fail;
     }
 
     JS_FreeValue(cx, value);
 
+    if (length < 0 || length > UINT32_MAX) {
+        JS_ThrowTypeError(cx, "length is out of range");
+        goto fail;
+    }
+
     if (derive_key && qjs_derive_key_length(cx, dalg, length) < 0) {
+        goto fail;
+    }
+
+    if (length % 8 != 0) {
+        JS_ThrowTypeError(cx, "length must be a multiple of 8");
         goto fail;
     }
 
@@ -2381,16 +2424,26 @@ qjs_webcrypto_derive(JSContext *cx, JSValueConst this_val, int argc,
         }
 
     } else {
+        if (JS_IsNull(dobject) || JS_IsUndefined(dobject)) {
+            JS_ThrowTypeError(cx, "deriveBits length is not provided");
+            return JS_EXCEPTION;
+        }
+
         dalg = NULL;
         ret = JS_DupValue(cx, dobject);
     }
 
-    if (JS_ToInt64(cx, &length, ret) < 0) {
+    if (qjs_value_to_integer(cx, ret, &length) < 0) {
         JS_FreeValue(cx, ret);
         return JS_EXCEPTION;
     }
 
     JS_FreeValue(cx, ret);
+
+    if (length < 0 || length > UINT32_MAX) {
+        JS_ThrowTypeError(cx, "length is out of range");
+        return JS_EXCEPTION;
+    }
 
     if (derive_key) {
         switch (dalg->type) {
@@ -2410,6 +2463,11 @@ qjs_webcrypto_derive(JSContext *cx, JSValueConst this_val, int argc,
         if (qjs_derive_key_length(cx, dalg, length) < 0) {
             return JS_EXCEPTION;
         }
+    }
+
+    if (length % 8 != 0) {
+        JS_ThrowTypeError(cx, "length must be a multiple of 8");
+        return JS_EXCEPTION;
     }
 
     dkey = NULL;

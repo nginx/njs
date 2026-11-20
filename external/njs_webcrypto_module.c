@@ -1726,10 +1726,20 @@ njs_ext_derive_ecdh(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
     } else {
         dalg = NULL;
         value = dobject;
+
+        if (njs_slow_path(njs_value_is_null_or_undefined(value))) {
+            njs_vm_type_error(vm, "deriveBits length is not provided");
+            goto fail;
+        }
     }
 
     ret = njs_value_to_integer(vm, value, &length);
     if (njs_slow_path(ret != NJS_OK)) {
+        goto fail;
+    }
+
+    if (njs_slow_path(length < 0 || length > UINT32_MAX)) {
+        njs_vm_type_error(vm, "length is out of range");
         goto fail;
     }
 
@@ -1738,6 +1748,11 @@ njs_ext_derive_ecdh(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
         if (njs_slow_path(ret != NJS_OK)) {
             goto fail;
         }
+    }
+
+    if (njs_slow_path(length % 8 != 0)) {
+        njs_vm_type_error(vm, "length must be a multiple of 8");
+        goto fail;
     }
 
     dkey = NULL;
@@ -1955,10 +1970,20 @@ njs_ext_derive(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
     } else {
         dalg = NULL;
         value = dobject;
+
+        if (njs_slow_path(njs_value_is_null_or_undefined(value))) {
+            njs_vm_type_error(vm, "deriveBits length is not provided");
+            goto fail;
+        }
     }
 
     ret = njs_value_to_integer(vm, value, &length);
     if (njs_slow_path(ret != NJS_OK)) {
+        goto fail;
+    }
+
+    if (njs_slow_path(length < 0 || length > UINT32_MAX)) {
+        njs_vm_type_error(vm, "length is out of range");
         goto fail;
     }
 
@@ -1981,6 +2006,11 @@ njs_ext_derive(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
         if (njs_slow_path(ret != NJS_OK)) {
             goto fail;
         }
+    }
+
+    if (njs_slow_path(length % 8 != 0)) {
+        njs_vm_type_error(vm, "length must be a multiple of 8");
+        goto fail;
     }
 
     dkey = NULL;

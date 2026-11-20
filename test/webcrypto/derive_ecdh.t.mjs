@@ -252,12 +252,24 @@ async function testDerivedKeyLength(params) {
         };
     }
 
-    let key;
+    let raw;
 
     try {
-        key = await crypto.subtle.deriveKey(base.algorithm, base.key,
-                                            params.derived, true,
-                                            params.usage);
+        if (params.derive === "bits") {
+            if (params.omitLength) {
+                raw = await crypto.subtle.deriveBits(base.algorithm, base.key);
+
+            } else {
+                raw = await crypto.subtle.deriveBits(base.algorithm, base.key,
+                                                     params.length);
+            }
+
+        } else {
+            let key = await crypto.subtle.deriveKey(base.algorithm, base.key,
+                                                    params.derived, true,
+                                                    params.usage);
+            raw = await crypto.subtle.exportKey("raw", key);
+        }
 
     } catch (e) {
         if (params.error && params.error.indexOf(e.name) !== -1) {
@@ -268,10 +280,8 @@ async function testDerivedKeyLength(params) {
     }
 
     if (params.error) {
-        throw Error(`deriveKey accepted ${JSON.stringify(params.derived)}`);
+        throw Error(`derive accepted ${JSON.stringify(params)}`);
     }
-
-    let raw = await crypto.subtle.exportKey("raw", key);
 
     if (raw.byteLength !== params.bytes) {
         throw Error(`unexpected key length: ${raw.byteLength}`);
@@ -300,6 +310,19 @@ let derived_key_length_tsuite = {
         { base: "ECDH",
           derived: { name: "HMAC", hash: "SHA-256", length: 7 },
           error: invalid },
+        { base: "ECDH",
+          derived: { name: "HMAC", hash: "SHA-256", length: 12 },
+          error: invalid },
+        { base: "ECDH", derive: "bits", length: 7, error: invalid,
+          skip: () => typeof njs === "undefined" },
+        { base: "ECDH", derive: "bits", length: -8, error: invalid,
+          skip: () => typeof njs === "undefined" },
+        { base: "ECDH", derive: "bits", length: 9, error: invalid,
+          skip: () => typeof njs === "undefined" },
+        { base: "ECDH", derive: "bits", omitLength: true, error: invalid,
+          skip: () => typeof njs === "undefined" },
+        { base: "ECDH", derive: "bits", length: null, error: invalid,
+          skip: () => typeof njs === "undefined" },
         { base: "HKDF",
           derived: { name: "HMAC", hash: "SHA-256", length: 0 },
           error: invalid },
