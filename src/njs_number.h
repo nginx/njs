@@ -15,8 +15,6 @@ typedef union {
 
 
 #define NJS_MAX_LENGTH      (0x1fffffffffffffLL)
-#define NJS_INT64_DBL_MIN   (-9.223372036854776e+18) /* closest to INT64_MIN */
-#define NJS_INT64_DBL_MAX   (9.223372036854776e+18) /* closest to INT64_MAX */
 #define njs_uint64(h, l)            (((uint64_t) (h) << 32) + (l))
 
 #define NJS_DBL_SIGNIFICAND_SIZE    52
@@ -90,7 +88,7 @@ njs_number_to_integer(double num)
         if (num < NJS_INT64_DBL_MIN) {
             return INT64_MIN;
 
-        } else if (num > NJS_INT64_DBL_MAX) {
+        } else if (num >= NJS_INT64_DBL_MAX) {
             return INT64_MAX;
         }
 
