@@ -140,8 +140,8 @@ typedef struct {
 } njs_bytes_struct_t;
 
 
-typedef njs_int_t (*njs_file_tree_walk_cb_t)(const char *, const struct stat *,
-     njs_ftw_type_t);
+typedef njs_int_t (*njs_file_tree_walk_cb_t)(int, const char *,
+     const struct stat *, njs_ftw_type_t);
 
 
 static njs_int_t njs_fs_access(njs_vm_t *vm, njs_value_t *args,
@@ -3005,73 +3005,96 @@ struct njs_ftw_trace_s {
 
 
 static int
-njs_ftw(char *path, njs_file_tree_walk_cb_t cb, int fd_limit,
+njs_ftw(int dirfd, const char *name, njs_file_tree_walk_cb_t cb, int fd_limit,
     njs_ftw_flags_t flags, njs_ftw_trace_t *parent)
 {
-    int              type, ret, dfd;
+    int              type, ret, dfd, oflags, err;
     DIR              *d;
-    size_t           base, len, length;
+    size_t           length;
     const char       *d_name;
     struct stat      st;
     struct dirent    *entry;
     njs_ftw_trace_t  trace, *h;
 
-    ret = (flags & NJS_FTW_PHYS) ? lstat(path, &st) : stat(path, &st);
+    d = NULL;
+    dfd = -1;
 
-    if (ret < 0) {
-        if (!(flags & NJS_FTW_PHYS) && errno == ENOENT && !lstat(path, &st)) {
-            type = NJS_FTW_SLN;
+    /*
+     * Entries are looked up relative to the already opened parent
+     * directory, so a path component replaced with a symlink while
+     * walking cannot redirect the walk outside of the tree.
+     */
 
-        } else if (errno != EACCES) {
-            return NJS_ERROR;
-
-        } else {
-            type = NJS_FTW_NS;
-        }
-
-    } else if (S_ISDIR(st.st_mode)) {
+    if (parent == NULL) {
         type = (flags & NJS_FTW_DEPTH) ? NJS_FTW_DP : NJS_FTW_D;
 
-    } else if (S_ISLNK(st.st_mode)) {
-        type = (flags & NJS_FTW_PHYS) ? NJS_FTW_SL : NJS_FTW_SLN;
-
     } else {
-        type = NJS_FTW_F;
+        ret = fstatat(dirfd, name, &st,
+                      (flags & NJS_FTW_PHYS) ? AT_SYMLINK_NOFOLLOW : 0);
+
+        if (ret < 0) {
+            if (!(flags & NJS_FTW_PHYS) && errno == ENOENT
+                && !fstatat(dirfd, name, &st, AT_SYMLINK_NOFOLLOW))
+            {
+                type = NJS_FTW_SLN;
+
+            } else if (errno != EACCES) {
+                return NJS_ERROR;
+
+            } else {
+                type = NJS_FTW_NS;
+            }
+
+        } else if (S_ISDIR(st.st_mode)) {
+            type = (flags & NJS_FTW_DEPTH) ? NJS_FTW_DP : NJS_FTW_D;
+
+        } else if (S_ISLNK(st.st_mode)) {
+            type = (flags & NJS_FTW_PHYS) ? NJS_FTW_SL : NJS_FTW_SLN;
+
+        } else {
+            type = NJS_FTW_F;
+        }
+    }
+
+    if (type == NJS_FTW_D || type == NJS_FTW_DP) {
+        oflags = O_RDONLY | O_DIRECTORY;
+
+        if (flags & NJS_FTW_PHYS) {
+            oflags |= O_NOFOLLOW;
+        }
+
+        dfd = openat(dirfd, name, oflags);
+        if (dfd < 0) {
+            if (errno != EACCES || parent == NULL) {
+                return NJS_ERROR;
+            }
+
+            type = NJS_FTW_DNR;
+
+        } else if (fstat(dfd, &st) != 0) {
+            ret = NJS_ERROR;
+            goto done;
+        }
     }
 
     if ((flags & NJS_FTW_MOUNT) && parent != NULL && st.st_dev != parent->dev) {
-        return NJS_OK;
+        ret = NJS_OK;
+        goto done;
     }
 
     for (h = parent; h != NULL; h = h->chain) {
         if (h->dev == st.st_dev && h->ino == st.st_ino) {
-            return NJS_OK;
+            ret = NJS_OK;
+            goto done;
         }
     }
-
-    len = njs_strlen(path);
-    base = len && (path[len - 1] == '/') ? len - 1 : len;
 
     trace.chain = parent;
     trace.dev = st.st_dev;
     trace.ino = st.st_ino;
 
-    d = NULL;
-    dfd = -1;
-
-    if (type == NJS_FTW_D || type == NJS_FTW_DP) {
-        dfd = open(path, O_RDONLY);
-        if (dfd < 0) {
-            if (errno != EACCES) {
-                return NJS_ERROR;
-            }
-
-            type = NJS_FTW_DNR;
-        }
-    }
-
     if (!(flags & NJS_FTW_DEPTH)) {
-        ret = cb(path, &st, type);
+        ret = cb(dirfd, name, &st, type);
         if (njs_slow_path(ret != 0)) {
             goto done;
         }
@@ -3100,17 +3123,8 @@ njs_ftw(char *path, njs_file_tree_walk_cb_t cb, int fd_limit,
                 continue;
             }
 
-            if (njs_slow_path(length >= (NJS_MAX_PATH - len))) {
-                errno = ENAMETOOLONG;
-                ret = NJS_ERROR;
-                goto done;
-            }
-
-            path[base] = '/';
-            memcpy(&path[base + 1], d_name, length + njs_length("\0"));
-
             if (fd_limit != 0) {
-                ret = njs_ftw(path, cb, fd_limit - 1, flags, &trace);
+                ret = njs_ftw(dfd, d_name, cb, fd_limit - 1, flags, &trace);
                 if (njs_slow_path(ret != 0)) {
                     goto done;
                 }
@@ -3122,10 +3136,8 @@ njs_ftw(char *path, njs_file_tree_walk_cb_t cb, int fd_limit,
         dfd = -1;
     }
 
-    path[len] = '\0';
-
     if (flags & NJS_FTW_DEPTH) {
-        ret = cb(path, &st, type);
+        ret = cb(dirfd, name, &st, type);
         if (njs_slow_path(ret != 0)) {
             return ret;
         }
@@ -3135,6 +3147,8 @@ njs_ftw(char *path, njs_file_tree_walk_cb_t cb, int fd_limit,
 
 done:
 
+    err = errno;
+
     if (d != NULL) {
         /* closedir() also closes underlying dfd. */
         (void) closedir(d);
@@ -3143,6 +3157,7 @@ done:
         (void) close(dfd);
     }
 
+    errno = err;
     return ret;
 }
 
@@ -3151,8 +3166,9 @@ static njs_int_t
 njs_file_tree_walk(const char *path, njs_file_tree_walk_cb_t cb, int fd_limit,
     njs_ftw_flags_t flags)
 {
-    size_t  len;
-    char    pathbuf[NJS_MAX_PATH + 1];
+    size_t      len;
+    const char  *base;
+    char        pathbuf[NJS_MAX_PATH + 1];
 
     len = njs_strlen(path);
     if (njs_slow_path(len > NJS_MAX_PATH)) {
@@ -3160,18 +3176,40 @@ njs_file_tree_walk(const char *path, njs_file_tree_walk_cb_t cb, int fd_limit,
         return -1;
     }
 
-    memcpy(pathbuf, path, len + 1);
+    while (len > 1 && path[len - 1] == '/') {
+        len--;
+    }
 
-    return njs_ftw(pathbuf, cb, fd_limit, flags, NULL);
+    memcpy(pathbuf, path, len);
+    pathbuf[len] = '\0';
+
+    base = pathbuf + len;
+    while (base > pathbuf && base[-1] != '/') {
+        base--;
+    }
+
+    if ((base[0] == '.' && base[1] == '\0')
+        || (base[0] == '.' && base[1] == '.' && base[2] == '\0'))
+    {
+        errno = EINVAL;
+        return -1;
+    }
+
+    return njs_ftw(AT_FDCWD, pathbuf, cb, fd_limit, flags, NULL);
 }
 
 
 static njs_int_t
-njs_fs_rmtree_cb(const char *path, const struct stat *sb, njs_ftw_type_t type)
+njs_fs_rmtree_cb(int dirfd, const char *name, const struct stat *sb,
+    njs_ftw_type_t type)
 {
+    int        rflags;
     njs_int_t  ret;
 
-    ret = remove(path);
+    rflags = (type == NJS_FTW_DP || type == NJS_FTW_D || type == NJS_FTW_DNR)
+             ? AT_REMOVEDIR : 0;
+
+    ret = unlinkat(dirfd, name, rflags);
     if (ret != 0) {
         return NJS_ERROR;
     }
