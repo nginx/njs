@@ -93,6 +93,32 @@ var testSync = () => new Promise((resolve, reject) => {
                     throw e;
                 }
             }
+
+            var out = root + 'fs_rmdir_out';
+            fs.mkdirSync(out);
+            fs.writeFileSync(out + '/keep', 'keep');
+
+            fs.mkdirSync(root + dname + 'sub', { recursive: true });
+            fs.symlinkSync(out, root + dname + 'dir_lnk');
+            fs.symlinkSync(out + '/keep', root + dname + 'file_lnk');
+            fs.symlinkSync(out + '/missing', root + dname + 'dangling_lnk');
+
+            try {
+                fs.rmdirSync(root + dname + 'sub/..', { recursive: true });
+                throw new Error('fs.rmdirSync() - error 4');
+            } catch (e) {
+                if (e.code != "EINVAL") {
+                    throw e;
+                }
+            }
+
+            fs.rmdirSync(root + dname, { recursive: true });
+
+            if (fs.readFileSync(out + '/keep').toString() != 'keep') {
+                throw new Error('fs.rmdirSync() - error 5');
+            }
+
+            fs.rmdirSync(out, { recursive: true });
         }
 
         stages.push("rmdirSync");
