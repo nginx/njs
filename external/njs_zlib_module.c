@@ -314,15 +314,15 @@ njs_zlib_ext_deflate(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
         return NJS_ERROR;
     }
 
+    NJS_CHB_MP_INIT(&chain, njs_vm_memory_pool(vm));
+
     if (dictionary.start != NULL) {
         rc = deflateSetDictionary(&stream, dictionary.start, dictionary.length);
         if (njs_slow_path(rc != Z_OK)) {
             njs_vm_error(vm, "deflateSetDictionary() failed");
-            return NJS_ERROR;
+            goto fail;
         }
     }
-
-    NJS_CHB_MP_INIT(&chain, njs_vm_memory_pool(vm));
 
     do {
         stream.next_out = njs_chb_reserve(&chain, chunk_size);
@@ -349,23 +349,32 @@ njs_zlib_ext_deflate(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
     size = njs_chb_size(&chain);
     if (njs_slow_path(size < 0)) {
         njs_vm_memory_error(vm);
-        return NJS_ERROR;
+        goto fail_chain;
     }
 
     buffer = njs_mp_alloc(njs_vm_memory_pool(vm), size);
     if (njs_slow_path(buffer == NULL)) {
-        return NJS_ERROR;
+        njs_vm_memory_error(vm);
+        goto fail_chain;
     }
 
     njs_chb_join_to(&chain, buffer);
 
     njs_chb_destroy(&chain);
 
-    return njs_vm_value_buffer_set(vm, retval, buffer, size);
+    ret = njs_vm_value_buffer_set(vm, retval, buffer, size);
+    if (njs_slow_path(ret != NJS_OK)) {
+        njs_mp_free(njs_vm_memory_pool(vm), buffer);
+    }
+
+    return ret;
 
 fail:
 
     deflateEnd(&stream);
+
+fail_chain:
+
     njs_chb_destroy(&chain);
 
     return NJS_ERROR;
@@ -455,15 +464,15 @@ njs_zlib_ext_inflate(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
         return NJS_ERROR;
     }
 
+    NJS_CHB_MP_INIT(&chain, njs_vm_memory_pool(vm));
+
     if (dictionary.start != NULL) {
         rc = inflateSetDictionary(&stream, dictionary.start, dictionary.length);
         if (njs_slow_path(rc != Z_OK)) {
             njs_vm_error(vm, "deflateSetDictionary() failed");
-            return NJS_ERROR;
+            goto fail;
         }
     }
-
-    NJS_CHB_MP_INIT(&chain, njs_vm_memory_pool(vm));
 
     while (rc != Z_STREAM_END) {
         stream.next_out = njs_chb_reserve(&chain, chunk_size);
@@ -492,29 +501,38 @@ njs_zlib_ext_inflate(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
     rc = inflateEnd(&stream);
     if (njs_slow_path(rc != Z_OK)) {
         njs_vm_error(vm, "failed to end the inflate stream");
-        return NJS_ERROR;
+        goto fail_chain;
     }
 
     size = njs_chb_size(&chain);
     if (njs_slow_path(size < 0)) {
         njs_vm_memory_error(vm);
-        return NJS_ERROR;
+        goto fail_chain;
     }
 
     buffer = njs_mp_alloc(njs_vm_memory_pool(vm), size);
     if (njs_slow_path(buffer == NULL)) {
-        return NJS_ERROR;
+        njs_vm_memory_error(vm);
+        goto fail_chain;
     }
 
     njs_chb_join_to(&chain, buffer);
 
     njs_chb_destroy(&chain);
 
-    return njs_vm_value_buffer_set(vm, retval, buffer, size);
+    ret = njs_vm_value_buffer_set(vm, retval, buffer, size);
+    if (njs_slow_path(ret != NJS_OK)) {
+        njs_mp_free(njs_vm_memory_pool(vm), buffer);
+    }
+
+    return ret;
 
 fail:
 
     inflateEnd(&stream);
+
+fail_chain:
+
     njs_chb_destroy(&chain);
 
     return NJS_ERROR;
@@ -569,5 +587,5 @@ njs_zlib_alloc(void *opaque, u_int items, u_int size)
 static void
 njs_zlib_free(void *opaque, void *address)
 {
-    /* Do nothing. */
+    njs_mp_free(opaque, address);
 }
