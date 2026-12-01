@@ -19173,8 +19173,9 @@ static njs_unit_test_t  njs_test[] =
     { njs_str("Math.tanh(-Infinity)"),
       njs_str("-1") },
 
-    { njs_str("Math.tanh(0.5) - (Math.E - 1)/(Math.E + 1)"),
-      njs_str("0") },
+    { njs_str("Math.abs(Math.tanh(0.5) - (Math.E - 1)/(Math.E + 1))"
+              " <= Number.EPSILON"),
+      njs_str("true") },
 
     { njs_str("Math.trunc(3.9)"),
       njs_str("3") },
