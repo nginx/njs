@@ -466,10 +466,10 @@ njs_zlib_ext_inflate(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
 
     NJS_CHB_MP_INIT(&chain, njs_vm_memory_pool(vm));
 
-    if (dictionary.start != NULL) {
+    if (raw && dictionary.start != NULL) {
         rc = inflateSetDictionary(&stream, dictionary.start, dictionary.length);
         if (njs_slow_path(rc != Z_OK)) {
-            njs_vm_error(vm, "deflateSetDictionary() failed");
+            njs_vm_error(vm, "inflateSetDictionary() failed");
             goto fail;
         }
     }
@@ -491,8 +491,20 @@ njs_zlib_ext_inflate(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
         }
 
         if (rc == Z_NEED_DICT) {
-            njs_vm_type_error(vm, "failed to inflate, dictionary is required");
-            goto fail;
+            if (dictionary.start == NULL) {
+                njs_vm_type_error(vm,
+                                  "failed to inflate, dictionary is required");
+                goto fail;
+            }
+
+            rc = inflateSetDictionary(&stream, dictionary.start,
+                                      dictionary.length);
+            if (njs_slow_path(rc != Z_OK)) {
+                njs_vm_error(vm, "inflateSetDictionary() failed");
+                goto fail;
+            }
+
+            continue;
         }
 
         njs_chb_written(&chain, chunk_size - stream.avail_out);
