@@ -3648,6 +3648,10 @@ ngx_qjs_ext_shared_dict_incr(JSContext *cx, JSValueConst this_val,
         return JS_ThrowTypeError(cx, "shared dict is not a number dict");
     }
 
+    if (!JS_IsNumber(argv[1])) {
+        return JS_ThrowTypeError(cx, "delta is not a number");
+    }
+
     if (JS_ToFloat64(cx, &delta, argv[1]) < 0) {
         return JS_EXCEPTION;
     }
@@ -3655,8 +3659,14 @@ ngx_qjs_ext_shared_dict_incr(JSContext *cx, JSValueConst this_val,
     if (JS_IsUndefined(argv[2])) {
         init = 0;
 
-    } else if (JS_ToFloat64(cx, &init, argv[2]) < 0) {
-        return JS_EXCEPTION;
+    } else {
+        if (!JS_IsNumber(argv[2])) {
+            return JS_ThrowTypeError(cx, "init value is not a number");
+        }
+
+        if (JS_ToFloat64(cx, &init, argv[2]) < 0) {
+            return JS_EXCEPTION;
+        }
     }
 
     if (argc > 3 && !JS_IsUndefined(argv[3])) {
