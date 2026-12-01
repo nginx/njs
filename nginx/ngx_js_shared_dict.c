@@ -7,6 +7,8 @@
 
 #include <ngx_config.h>
 #include <ngx_core.h>
+#include <math.h>
+#include <njs_dtoa.h>
 #include "ngx_js.h"
 #include "ngx_js_shared_dict.h"
 
@@ -2005,14 +2007,16 @@ ngx_js_render_string(njs_chb_t *chain, ngx_str_t *str)
 static ngx_int_t
 ngx_js_dict_render_json(ngx_js_dict_t *dict, njs_chb_t *chain)
 {
+    int                  flags;
     u_char              *p, *dst;
     size_t               len;
-    ngx_uint_t           first;
+    ngx_uint_t           first, quote;
     ngx_msec_t           now;
     ngx_time_t          *tp;
     ngx_rbtree_t        *rbtree;
     ngx_rbtree_node_t   *rn, *next;
     ngx_js_dict_node_t  *node;
+    JSDTOATempMem        tmp_mem;
 
     tp = ngx_timeofday();
     now = tp->sec * 1000 + tp->msec;
@@ -2027,6 +2031,7 @@ ngx_js_dict_render_json(ngx_js_dict_t *dict, njs_chb_t *chain)
     }
 
     first = 1;
+    flags = JS_DTOA_FORMAT_FREE | JS_DTOA_MINUS_ZERO;
 
     for (rn = ngx_rbtree_min(rbtree->root, rbtree->sentinel);
          rn != NULL;
@@ -2060,15 +2065,26 @@ ngx_js_dict_render_json(ngx_js_dict_t *dict, njs_chb_t *chain)
             }
 
         } else {
-            len = sizeof("\"value\":.") + 18 + 6;
+            njs_chb_append_literal(chain, "\"value\":");
+
+            quote = !isfinite(node->value.number);
+            if (quote) {
+                njs_chb_append_literal(chain, "\"");
+            }
+
+            len = njs_dtoa_max_len(node->value.number, 10, 0, flags);
             dst = njs_chb_reserve(chain, len);
             if (dst == NULL) {
                 return NGX_ERROR;
             }
 
-            p = njs_sprintf(dst, dst + len, "\"value\":%.6f",
-                            node->value.number);
-            njs_chb_written(chain, p - dst);
+            len = njs_dtoa2((char *) dst, node->value.number, 10, 0, flags,
+                            &tmp_mem);
+            njs_chb_written(chain, len);
+
+            if (quote) {
+                njs_chb_append_literal(chain, "\"");
+            }
         }
 
         if (dict->timeout) {
@@ -2410,19 +2426,36 @@ ngx_js_dict_parse_entry(ngx_js_dict_t *dict, ngx_pool_t *pool,
             }
 
             if (key.len == 5 && ngx_strncmp(key.data, "value", 5) == 0) {
-                if (dict->type != NGX_JS_DICT_TYPE_STRING) {
-                    *err = "expected string value";
+                if (dict->type == NGX_JS_DICT_TYPE_STRING) {
+                    entry->value.str = str;
+
+                } else if (str.len == 3
+                           && ngx_strncmp(str.data, "NaN", 3) == 0)
+                {
+                    entry->value.number = NAN;
+
+                } else if (str.len == 8
+                           && ngx_strncmp(str.data, "Infinity", 8) == 0)
+                {
+                    entry->value.number = INFINITY;
+
+                } else if (str.len == 9
+                           && ngx_strncmp(str.data, "-Infinity", 9) == 0)
+                {
+                    entry->value.number = -INFINITY;
+
+                } else {
+                    *err = "expected number value";
                     goto error;
                 }
 
-                entry->value.str = str;
                 see_value = 1;
             }
 
         } else {
             pp = p;
             number = strtod((char *) p, (char **) &p);
-            if (pp == p) {
+            if (pp == p || !isfinite(number)) {
                 *err = "invalid number value";
                 goto error;
             }
