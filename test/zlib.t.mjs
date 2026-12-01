@@ -105,6 +105,11 @@ let inflateSync_tsuite = {
         { value: zlib.deflateSync('WAKA WAKA WAKA', {dictionary: Buffer.from('WAKA')}),
           raw: false,
           exception: 'TypeError: failed to inflate, dictionary is required' },
+        { value: zlib.deflateSync('WAKA', {dictionary: Buffer.from('WAKA')}),
+          raw: false, options: {dictionary: Buffer.from('WAKA')},
+          expected: 'WAKA' },
+        { value: zlib.deflateSync('WAKA'), raw: false,
+          options: {dictionary: Buffer.from('unused')}, expected: 'WAKA' },
 ]};
 
 run([

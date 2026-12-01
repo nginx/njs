@@ -432,7 +432,7 @@ qjs_zlib_ext_inflate(JSContext *ctx, JSValueConst this_val, int argc,
 
     initialized = 1;
 
-    if (dictionary_copy != NULL) {
+    if (raw && dictionary_copy != NULL) {
         rc = inflateSetDictionary(&stream, dictionary_copy, dictionary_length);
         if (rc != Z_OK) {
             qjs_throw_error(ctx, "inflateSetDictionary() failed");
@@ -457,8 +457,20 @@ qjs_zlib_ext_inflate(JSContext *ctx, JSValueConst this_val, int argc,
         }
 
         if (rc == Z_NEED_DICT) {
-            JS_ThrowTypeError(ctx, "failed to inflate, dictionary is required");
-            goto fail;
+            if (dictionary_copy == NULL) {
+                JS_ThrowTypeError(ctx,
+                                  "failed to inflate, dictionary is required");
+                goto fail;
+            }
+
+            rc = inflateSetDictionary(&stream, dictionary_copy,
+                                      dictionary_length);
+            if (njs_slow_path(rc != Z_OK)) {
+                qjs_throw_error(ctx, "inflateSetDictionary() failed");
+                goto fail;
+            }
+
+            continue;
         }
 
         njs_chb_written(&chain, chunk_size - stream.avail_out);
