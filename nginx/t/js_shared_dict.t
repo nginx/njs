@@ -89,6 +89,10 @@ http {
             js_content test.incr;
         }
 
+        location /incr_invalid {
+            js_content test.incr_invalid;
+        }
+
         location /items {
             js_content test.items;
         }
@@ -231,6 +235,44 @@ $t->write_file('test.js', <<'EOF');
             var val = dict.incr(r.args.key, parseInt(r.args.by), def);
             r.return(200, val);
         }
+    }
+
+    function incr_invalid(r) {
+        var dict = ngx.shared.waka;
+        var invalid = ['5', null, {}];
+
+        for (var i = 0; i < invalid.length; i++) {
+            var v = invalid[i];
+            var ok = false;
+
+            try {
+                dict.incr('INV', v);
+
+            } catch (e) {
+                ok = e instanceof TypeError;
+            }
+
+            if (!ok) {
+                r.return(200, 'failed delta:' + i);
+                return;
+            }
+
+            ok = false;
+
+            try {
+                dict.incr('INV', 1, v);
+
+            } catch (e) {
+                ok = e instanceof TypeError;
+            }
+
+            if (!ok) {
+                r.return(200, 'failed init:' + i);
+                return;
+            }
+        }
+
+        r.return(200, 'ok');
     }
 
     function keys(r) {
@@ -377,14 +419,14 @@ $t->write_file('test.js', <<'EOF');
     }
 
     export default { add, capacity, chain, clear, del, free_space, get,
-                     has, incr, items, keys, name, njs: test_njs, pop,
-                     replace, set, set_clear, size, ttl, zones,
-                     overflow, update_failed };
+                     has, incr, incr_invalid, items, keys, name,
+                     njs: test_njs, pop, replace, set, set_clear, size,
+                     ttl, zones, overflow, update_failed };
 EOF
 
 $t->try_run('no js_shared_dict_zone');
 
-$t->plan(77);
+$t->plan(78);
 
 ###############################################################################
 
@@ -586,6 +628,7 @@ local $TODO = 'not yet' unless has_version('1.0.3');
 
 like($update_failed, qr/value:old/, 'failed update preserves value');
 like($update_failed, qr/ttl:true/, 'failed update preserves ttl');
+like(http_get('/incr_invalid'), qr/^ok$/m, 'incr invalid arguments');
 
 }
 
