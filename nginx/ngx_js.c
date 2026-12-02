@@ -1376,7 +1376,7 @@ ngx_engine_qjs_destroy(ngx_engine_t *e, ngx_js_ctx_t *ctx,
     JSValue               ret;
     uint32_t              i, length;
     JSRuntime            *rt;
-    JSContext            *cx;
+    JSContext            *cx, *old;
     ngx_uint_t            reusable;
     JSMemoryUsage         stats;
     ngx_pool_cleanup_t   *cln;
@@ -1467,6 +1467,13 @@ ngx_engine_qjs_destroy(ngx_engine_t *e, ngx_js_ctx_t *ctx,
                               ", not reusing it", stats.malloc_size);
                 goto free_ctx;
             }
+        }
+
+        if (conf->reuse_queue->size == conf->reuse_queue->capacity) {
+            old = ngx_js_queue_shift(conf->reuse_queue);
+            rt = JS_GetRuntime(old);
+            JS_FreeContext(old);
+            JS_FreeRuntime(rt);
         }
 
         if (ngx_js_queue_push(conf->reuse_queue, cx) != NGX_OK) {
@@ -5508,7 +5515,24 @@ ngx_js_queue_push(ngx_js_queue_t *queue, void *item)
 void *
 ngx_js_queue_pop(ngx_js_queue_t *queue)
 {
-    void *item;
+    void  *item;
+
+    if (queue->size == 0) {
+        return NULL;
+    }
+
+    queue->tail = (queue->tail + queue->capacity - 1) % queue->capacity;
+    item = queue->data[queue->tail];
+    queue->size--;
+
+    return item;
+}
+
+
+void *
+ngx_js_queue_shift(ngx_js_queue_t *queue)
+{
+    void  *item;
 
     if (queue->size == 0) {
         return NULL;

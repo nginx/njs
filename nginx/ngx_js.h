@@ -534,6 +534,7 @@ const char *ngx_js_errno_string(int errnum);
 ngx_js_queue_t *ngx_js_queue_create(ngx_pool_t *pool, ngx_uint_t capacity);
 ngx_int_t ngx_js_queue_push(ngx_js_queue_t *queue, void *item);
 void *ngx_js_queue_pop(ngx_js_queue_t *queue);
+void *ngx_js_queue_shift(ngx_js_queue_t *queue);
 
 
 extern njs_module_t  ngx_js_ngx_module;
