@@ -71,6 +71,7 @@ let inflateSync_tsuite = {
     },
 
     opts: { raw: true },
+    prepare_args: (args, opts) => Object.assign({}, opts, args),
 
     tests: [
         { value: Buffer.from('C3f0dgQA', 'base64'), expected: 'WAKA' },
@@ -81,6 +82,9 @@ let inflateSync_tsuite = {
         { value: zlib.deflateRawSync('WAKA'), expected: 'WAKA' },
         { value: zlib.deflateRawSync('αβγ'), expected: 'αβγ' },
         { value: zlib.deflateRawSync('WAKA', {dictionary: Buffer.from('WAKA')}), options: {dictionary: Buffer.from('WAKA')},
+          expected: 'WAKA' },
+        { value: zlib.deflateRawSync('WAKA', {get dictionary() { return Buffer.from('WAKA'.repeat(1024)); }}),
+          options: {get dictionary() { return Buffer.from('WAKA'.repeat(1024)); }},
           expected: 'WAKA' },
         { value: zlib.deflateRawSync('αβγ', {dictionary: Buffer.from('αβγ')}), options: {dictionary: Buffer.from('αβγ')},
           expected: 'αβγ' },

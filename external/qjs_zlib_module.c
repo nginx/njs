@@ -213,20 +213,22 @@ qjs_zlib_ext_deflate(JSContext *ctx, JSValueConst this_val, int argc,
 
         if (!JS_IsUndefined(ret)) {
             rc = qjs_to_bytes(ctx, &dictionary, ret);
-            JS_FreeValue(ctx, ret);
             if (rc != 0) {
+                JS_FreeValue(ctx, ret);
                 return JS_EXCEPTION;
             }
 
             dictionary_copy = js_malloc(ctx, dictionary.length);
             if (dictionary_copy == NULL && dictionary.length != 0) {
                 qjs_bytes_free(ctx, &dictionary);
+                JS_FreeValue(ctx, ret);
                 return JS_EXCEPTION;
             }
 
             memcpy(dictionary_copy, dictionary.start, dictionary.length);
             dictionary_length = dictionary.length;
             qjs_bytes_free(ctx, &dictionary);
+            JS_FreeValue(ctx, ret);
             dictionary.start = NULL;
         }
     }
@@ -393,20 +395,22 @@ qjs_zlib_ext_inflate(JSContext *ctx, JSValueConst this_val, int argc,
 
         if (!JS_IsUndefined(ret)) {
             rc = qjs_to_bytes(ctx, &dictionary, ret);
-            JS_FreeValue(ctx, ret);
             if (rc != 0) {
+                JS_FreeValue(ctx, ret);
                 return JS_EXCEPTION;
             }
 
             dictionary_copy = js_malloc(ctx, dictionary.length);
             if (dictionary_copy == NULL && dictionary.length != 0) {
                 qjs_bytes_free(ctx, &dictionary);
+                JS_FreeValue(ctx, ret);
                 return JS_EXCEPTION;
             }
 
             memcpy(dictionary_copy, dictionary.start, dictionary.length);
             dictionary_length = dictionary.length;
             qjs_bytes_free(ctx, &dictionary);
+            JS_FreeValue(ctx, ret);
             dictionary.start = NULL;
         }
     }
