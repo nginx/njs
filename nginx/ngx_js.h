@@ -135,7 +135,6 @@ typedef struct {
     ngx_engine_t          *engine;                                            \
     ngx_uint_t             reuse;                                             \
     size_t                 reuse_max_size;                                    \
-    ngx_js_queue_t        *reuse_queue;                                       \
     ngx_str_t              cwd;                                               \
     ngx_array_t           *imports;                                           \
     ngx_array_t           *paths;                                             \
@@ -331,6 +330,8 @@ struct ngx_engine_s {
     njs_arr_t                  *precompiled;
     njs_arr_t                  *native_modules;
     ngx_js_core_conf_t         *core_conf;
+    ngx_uint_t                  reuse;
+    ngx_js_queue_t             *reuse_queue;
 };
 
 

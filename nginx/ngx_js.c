@@ -1130,8 +1130,8 @@ ngx_qjs_clone(ngx_js_ctx_t *ctx, ngx_js_loc_conf_t *cf, void *external)
     engine->u.qjs.ctx = NULL;
     ctx->conf = cf;
 
-    if (cf->reuse_queue != NULL) {
-        engine->u.qjs.ctx = ngx_js_queue_pop(cf->reuse_queue);
+    if (cf->reuse != 0 && cf->engine->reuse_queue != NULL) {
+        engine->u.qjs.ctx = ngx_js_queue_pop(cf->engine->reuse_queue);
         if (engine->u.qjs.ctx != NULL) {
             ngx_log_debug1(NGX_LOG_DEBUG_HTTP, ctx->log, 0,
                            "js reused context: %p", engine->u.qjs.ctx);
@@ -1379,6 +1379,7 @@ ngx_engine_qjs_destroy(ngx_engine_t *e, ngx_js_ctx_t *ctx,
     JSContext            *cx, *old;
     ngx_uint_t            reusable;
     JSMemoryUsage         stats;
+    ngx_js_queue_t       *queue;
     ngx_pool_cleanup_t   *cln;
     ngx_js_code_entry_t  *pc;
 
@@ -1430,10 +1431,20 @@ ngx_engine_qjs_destroy(ngx_engine_t *e, ngx_js_ctx_t *ctx,
     njs_mp_destroy(e->pool);
 
     if (conf != NULL && conf->reuse != 0 && reusable) {
-        if (conf->reuse_queue == NULL) {
-            conf->reuse_queue = ngx_js_queue_create(ngx_cycle->pool,
-                                                    conf->reuse);
-            if (conf->reuse_queue == NULL) {
+        /*
+         * The queue belongs to the engine, not to the location: a context
+         * depends only on the engine's code, and locations inheriting the
+         * engine would otherwise keep up to "reuse" contexts each.
+         * Its capacity is the largest "js_context_reuse" of these
+         * locations, see ngx_js_merge_conf().
+         */
+
+        queue = conf->engine->reuse_queue;
+
+        if (queue == NULL) {
+            queue = ngx_js_queue_create(ngx_cycle->pool,
+                                        conf->engine->reuse);
+            if (queue == NULL) {
                 goto free_ctx;
             }
 
@@ -1443,7 +1454,8 @@ ngx_engine_qjs_destroy(ngx_engine_t *e, ngx_js_ctx_t *ctx,
             }
 
             cln->handler = ngx_js_cleanup_reuse_ctx;
-            cln->data = conf->reuse_queue;
+            cln->data = queue;
+            conf->engine->reuse_queue = queue;
         }
 
         /*
@@ -1476,14 +1488,14 @@ ngx_engine_qjs_destroy(ngx_engine_t *e, ngx_js_ctx_t *ctx,
          * a context in the same location gets the one it released.
          */
 
-        if (conf->reuse_queue->size == conf->reuse_queue->capacity) {
-            old = ngx_js_queue_shift(conf->reuse_queue);
+        if (queue->size == queue->capacity) {
+            old = ngx_js_queue_shift(queue);
             rt = JS_GetRuntime(old);
             JS_FreeContext(old);
             JS_FreeRuntime(rt);
         }
 
-        if (ngx_js_queue_push(conf->reuse_queue, cx) != NGX_OK) {
+        if (ngx_js_queue_push(queue, cx) != NGX_OK) {
             goto free_ctx;
         }
 
@@ -4780,7 +4792,6 @@ ngx_js_create_conf(ngx_conf_t *cf, size_t size)
     /*
      * set by ngx_pcalloc():
      *
-     *     conf->reuse_queue = NULL;
      *     conf->fetch_proxy_auth_header = { 0, NULL };
      */
 
@@ -4952,6 +4963,16 @@ ngx_js_merge_conf(ngx_conf_t *cf, void *parent, void *child,
         != NGX_OK)
     {
         return NGX_CONF_ERROR;
+    }
+
+    /*
+     * The reuse queue is shared by the locations using the engine, its
+     * capacity is the largest "js_context_reuse" among them, so that it
+     * does not depend on the location that releases a context first.
+     */
+
+    if (conf->engine != NULL && conf->reuse > conf->engine->reuse) {
+        conf->engine->reuse = conf->reuse;
     }
 
 #if (NGX_SSL)
