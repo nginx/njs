@@ -194,7 +194,8 @@ static JSValue qjs_fs_error(JSContext *cx, const char *syscall,
 static JSValue qjs_fs_encode(JSContext *cx,
     const qjs_buffer_encoding_t *encoding, njs_str_t *str);
 static int qjs_fs_flags(JSContext *cx, JSValue value, int default_flags);
-static mode_t qjs_fs_mode(JSContext *cx, JSValue value, mode_t default_mode);
+static int qjs_fs_mode(JSContext *cx, JSValue value, mode_t default_mode,
+    mode_t *mode);
 static JSModuleDef *qjs_fs_init(JSContext *cx, const char *name);
 
 
@@ -398,8 +399,7 @@ qjs_fs_access(JSContext *cx, JSValueConst this_val, int argc,
     }
 
     if (JS_IsNumber(mode)) {
-        md = qjs_fs_mode(cx, mode, F_OK);
-        if (md == -1) {
+        if (JS_ToInt32(cx, &md, mode) < 0) {
             return JS_EXCEPTION;
         }
 
@@ -565,7 +565,7 @@ static JSValue
 qjs_fs_mkdir(JSContext *cx, JSValueConst this_val, int argc,
     JSValueConst *argv, int calltype)
 {
-    int      recursive;
+    int      rc, recursive;
     char     *path;
     mode_t   md;
     JSValue  callback, v, options, result;
@@ -597,24 +597,23 @@ qjs_fs_mkdir(JSContext *cx, JSValueConst this_val, int argc,
     md = 0777;
     recursive = 0;
 
-    if (JS_IsNumber(options)) {
-        md = qjs_fs_mode(cx, options, 0777);
-        if (md == (mode_t) -1) {
+    if (JS_IsNumber(options) || JS_IsString(options)) {
+        if (qjs_fs_mode(cx, options, 0777, &md) < 0) {
             return JS_EXCEPTION;
         }
 
     } else if (!JS_IsUndefined(options)) {
         if (!JS_IsObject(options)) {
-            JS_ThrowTypeError(cx, "Unknown options type (a number or object "
-                              "required)");
+            JS_ThrowTypeError(cx, "Unknown options type (a number, string "
+                              "or object required)");
             return JS_EXCEPTION;
         }
 
         v = JS_GetPropertyStr(cx, options, "mode");
         if (!JS_IsUndefined(v) && !JS_IsException(v)) {
-            md = qjs_fs_mode(cx, v, 0777);
+            rc = qjs_fs_mode(cx, v, 0777, &md);
             JS_FreeValue(cx, v);
-            if (md == (mode_t) -1) {
+            if (rc < 0) {
                 return JS_EXCEPTION;
             }
         }
@@ -656,8 +655,7 @@ qjs_fs_open(JSContext *cx, JSValueConst this_val, int argc, JSValueConst *argv,
         return JS_EXCEPTION;
     }
 
-    md = qjs_fs_mode(cx, argv[2], 0666);
-    if (md == (mode_t) -1) {
+    if (qjs_fs_mode(cx, argv[2], 0666, &md) < 0) {
         return JS_EXCEPTION;
     }
 
@@ -2182,7 +2180,7 @@ static JSValue
 qjs_fs_write_file(JSContext *cx, JSValueConst this_val, int argc,
     JSValueConst *argv, int magic)
 {
-    int                          fd, flags, want_to_free_content;
+    int                          rc, fd, flags, want_to_free_content;
     u_char                       *p, *end;
     mode_t                       md;
     ssize_t                      n;
@@ -2243,9 +2241,9 @@ qjs_fs_write_file(JSContext *cx, JSValueConst this_val, int argc,
 
         v = JS_GetPropertyStr(cx, options, "mode");
         if (!JS_IsUndefined(v) && !JS_IsException(v)) {
-            md = qjs_fs_mode(cx, v, 0666);
+            rc = qjs_fs_mode(cx, v, 0666, &md);
             JS_FreeValue(cx, v);
-            if (md == (mode_t) -1) {
+            if (rc < 0) {
                 return JS_EXCEPTION;
             }
         }
@@ -2796,21 +2794,19 @@ qjs_fs_result(JSContext *cx, JSValue result, int calltype, JSValue callback)
 static int
 qjs_fs_flags(JSContext *cx, JSValue value, int default_flags)
 {
-    JSValue          ret;
     njs_str_t       flags;
     qjs_fs_entry_t  *fl;
 
-    if (JS_IsUndefined(value)) {
+    if (JS_IsNullOrUndefined(value)) {
         return default_flags;
     }
 
-    ret = JS_ToString(cx, value);
-    if (JS_IsException(ret)) {
+    if (!JS_IsString(value)) {
+        JS_ThrowTypeError(cx, "\"flags\" must be a string");
         return -1;
     }
 
-    flags.start = (u_char *) JS_ToCStringLen(cx, &flags.length, ret);
-    JS_FreeValue(cx, ret);
+    flags.start = (u_char *) JS_ToCStringLen(cx, &flags.length, value);
     if (flags.start == NULL) {
         return -1;
     }
@@ -2830,23 +2826,83 @@ qjs_fs_flags(JSContext *cx, JSValue value, int default_flags)
 }
 
 
-static mode_t
-qjs_fs_mode(JSContext *cx, JSValue value, mode_t default_mode)
+static int
+qjs_fs_mode(JSContext *cx, JSValue value, mode_t default_mode, mode_t *mode)
 {
-    int64_t  i64;
+    double        num;
+    size_t        len;
+    uint64_t      octal;
+    const char    *str;
+    const u_char  *p, *end;
 
-    /* GCC complains about uninitialized i64. */
-    i64 = 0;
-
-    if (JS_IsUndefined(value)) {
-        return default_mode;
+    if (JS_IsNullOrUndefined(value)) {
+        *mode = default_mode;
+        return 0;
     }
 
-    if (JS_ToInt64(cx, &i64, value) < 0) {
-        return (mode_t) -1;
+    if (JS_IsString(value)) {
+        str = JS_ToCStringLen(cx, &len, value);
+        if (str == NULL) {
+            return -1;
+        }
+
+        octal = 0;
+        p = (const u_char *) str;
+        end = p + len;
+
+        if (p == end) {
+            JS_FreeCString(cx, str);
+            goto invalid;
+        }
+
+        for ( /* void */ ; p < end; p++) {
+            if (*p < '0' || *p > '7') {
+                JS_FreeCString(cx, str);
+                goto invalid;
+            }
+
+            octal = octal * 8 + (*p - '0');
+
+            if (octal > UINT32_MAX) {
+                JS_FreeCString(cx, str);
+                goto range;
+            }
+        }
+
+        JS_FreeCString(cx, str);
+
+        *mode = (mode_t) octal;
+        return 0;
     }
 
-    return (mode_t) i64;
+    if (!JS_IsNumber(value)) {
+        goto invalid;
+    }
+
+    if (JS_ToFloat64(cx, &num, value) < 0) {
+        return -1;
+    }
+
+    if (!(num >= 0 && num <= UINT32_MAX) || num != (uint32_t) num) {
+        goto range;
+    }
+
+    *mode = (mode_t) num;
+
+    return 0;
+
+invalid:
+
+    JS_ThrowTypeError(cx, "\"mode\" must be a number or an octal string");
+
+    return -1;
+
+range:
+
+    JS_ThrowRangeError(cx, "\"mode\" must be an integer in the range "
+                       "0..4294967295");
+
+    return -1;
 }
 
 

@@ -1233,6 +1233,65 @@ let writeFh_tsuite = {
     get tests() { return write_tests() },
 };
 
+async function options_test(params) {
+    let fn = `${test_dir}/fs_options`;
+
+    try { fs.unlinkSync(fn); } catch (e) {}
+    try { fs.rmdirSync(fn); } catch (e) {}
+
+    try {
+        if (params.mkdir) {
+            fs.mkdirSync(fn, params.options);
+
+        } else {
+            fs.writeFileSync(fn, "ABC", params.options);
+        }
+
+    } catch (e) {
+        if (!params.error || !(e instanceof params.error)) {
+            throw e;
+        }
+
+        return 'SUCCESS';
+    }
+
+    if (params.error) {
+        throw Error(`${JSON.stringify(params.options)} was accepted`);
+    }
+
+    if (params.mode !== undefined
+        && (fs.statSync(fn).mode & 0o777) != params.mode)
+    {
+        throw Error(`unexpected mode ${fs.statSync(fn).mode.toString(8)}`);
+    }
+
+    return 'SUCCESS';
+}
+
+let options_tsuite = {
+    name: "fs flag and mode options",
+    T: options_test,
+    prepare_args: (args) => args,
+    tests: [
+        { options: { mode: 0o600 }, mode: 0o600 },
+        { options: { mode: "600" }, mode: 0o600 },
+        { options: { mode: null } },
+        { options: "700", mode: 0o700, mkdir: true },
+        { options: { mode: "700" }, mode: 0o700, mkdir: true },
+        { options: "0o700", mkdir: true, error: TypeError },
+        { options: { flag: "w" } },
+        { options: { flag: null } },
+        { options: { mode: -1 }, error: RangeError },
+        { options: { mode: 1.5 }, error: RangeError },
+        { options: { mode: 2 ** 32 }, error: RangeError },
+        { options: { mode: "0o640" }, error: TypeError },
+        { options: { mode: "" }, error: TypeError },
+        { options: { mode: { valueOf: () => 0o640 } }, error: TypeError },
+        { options: { flag: { toString: () => "w" } }, error: TypeError },
+        { options: { flag: true }, error: TypeError },
+    ],
+};
+
 run([
     readFile_tsuite,
     readFileSync_tsuite,
@@ -1263,5 +1322,6 @@ run([
     writeSync_tsuite,
     writeFh_tsuite,
     closeSync_tsuite,
+    options_tsuite,
 ])
 .then($DONE, $DONE);

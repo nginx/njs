@@ -201,7 +201,7 @@ declare module "fs" {
     }
 
     type WriteFileOptions = {
-        mode?: number;
+        mode?: number | string;
         flag?: OpenMode;
     };
 
@@ -256,7 +256,7 @@ declare module "fs" {
          * @param flags File system flags, defaults to `r`.
          * @param mode The file mode, defaults to 0o666.
          */
-        open(path: PathLike, flags?: OpenMode, mode?: number): Promise<NjsFsFileHandle>;
+        open(path: PathLike, flags?: OpenMode, mode?: number | string): Promise<NjsFsFileHandle>;
 
         /**
          * Asynchronously appends specified `data` to a file with provided `filename`.
@@ -288,12 +288,14 @@ declare module "fs" {
          *
          * @since 0.4.2
          * @param path A path to a file.
-         * @param options A number specifying file mode, defaults to `0o777`.
+         * @param options A number or an octal string specifying file mode,
+         *   defaults to `0o777`.
          * @param options An object with the following optional keys:
-         *   - `mode` - A number specifying file mode, defaults to `0o777`.
+         *   - `mode` - A number or an octal string specifying file mode,
+         *     defaults to `0o777`.
          *   - `recursive` -  If true, perform a recursive directory creation, defaults to `false`.
          */
-        mkdir(path: PathLike, options?: { mode?: number; recursive?: boolean; } | number): Promise<void>;
+        mkdir(path: PathLike, options?: { mode?: number | string; recursive?: boolean; } | number | string): Promise<void>;
 
         /**
          * Asynchronously reads the contents of a directory at the specified `path`.
@@ -542,12 +544,14 @@ declare module "fs" {
          *
          * @since 0.4.2
          * @param path A path to a file.
-         * @param options A number specifying file mode. defaults to `0o777`.
+         * @param options A number or an octal string specifying file mode,
+         *   defaults to `0o777`.
          * @param options An object with the following optional keys:
-         *   - `mode` - A number specifying file mode, defaults to `0o777`.
+         *   - `mode` - A number or an octal string specifying file mode,
+         *     defaults to `0o777`.
          *   - `recursive` -  If true, perform a recursive directory creation, defaults to `false`.
          */
-        mkdirSync(path: PathLike, options?: { mode?: number; recursive?: boolean; } | number): void;
+        mkdirSync(path: PathLike, options?: { mode?: number | string; recursive?: boolean; } | number | string): void;
 
         /**
          * Synchronously opens a file specified in the `path`.
@@ -562,7 +566,7 @@ declare module "fs" {
          * @param flags file system flags, defaults to `r`.
          * @param mode Thre file mode, defaults to 0o666.
          */
-        openSync(path: PathLike, flags?: OpenMode, mode?: number): number;
+        openSync(path: PathLike, flags?: OpenMode, mode?: number | string): number;
 
         /**
          * Synchronously reads the contents of a directory at the specified `path`.

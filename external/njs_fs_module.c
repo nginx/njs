@@ -227,8 +227,8 @@ static njs_int_t njs_fs_rmtree(njs_vm_t *vm, const char *path,
 static const char *njs_fs_path(njs_vm_t *vm, char storage[NJS_MAX_PATH + 1],
     njs_value_t *src, const char *prop_name);
 static int njs_fs_flags(njs_vm_t *vm, njs_value_t *value, int default_flags);
-static mode_t njs_fs_mode(njs_vm_t *vm, njs_value_t *value,
-    mode_t default_mode);
+static njs_int_t njs_fs_mode(njs_vm_t *vm, njs_value_t *value,
+    mode_t default_mode, mode_t *mode);
 
 static njs_int_t njs_fs_dirent_create(njs_vm_t *vm, njs_value_t *name,
     njs_value_t *type, njs_value_t *retval);
@@ -1557,8 +1557,8 @@ njs_fs_open(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
         value = njs_value_arg(&njs_value_undefined);
     }
 
-    md = njs_fs_mode(vm, value, 0666);
-    if (njs_slow_path(md == (mode_t) -1)) {
+    ret = njs_fs_mode(vm, value, 0666, &md);
+    if (njs_slow_path(ret != NJS_OK)) {
         return NJS_ERROR;
     }
 
@@ -1656,13 +1656,13 @@ njs_fs_mkdir(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
     njs_value_undefined_set(njs_value_arg(&mode));
     njs_value_boolean_set(njs_value_arg(&recursive), 0);
 
-    if (njs_value_is_number(options)) {
+    if (njs_value_is_number(options) || njs_value_is_string(options)) {
         njs_value_assign(&mode, options);
 
     } else if (!njs_value_is_undefined(options)) {
         if (!njs_value_is_object(options)) {
             njs_vm_type_error(vm, "Unknown options type"
-                             "(a number or object required)");
+                             "(a number, string or object required)");
             return NJS_ERROR;
         }
 
@@ -1671,8 +1671,8 @@ njs_fs_mkdir(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
         (void) njs_vm_object_prop(vm, options, &string_mode, &mode);
     }
 
-    md = njs_fs_mode(vm, njs_value_arg(&mode), 0777);
-    if (njs_slow_path(md == (mode_t) -1)) {
+    ret = njs_fs_mode(vm, njs_value_arg(&mode), 0777, &md);
+    if (njs_slow_path(ret != NJS_OK)) {
         return NJS_ERROR;
     }
 
@@ -2803,8 +2803,8 @@ njs_fs_write_file(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
 
     flags |= ((magic >> 2) == NJS_FS_APPEND) ? O_APPEND : O_TRUNC;
 
-    md = njs_fs_mode(vm, njs_value_arg(&mode), 0666);
-    if (njs_slow_path(md == (mode_t) -1)) {
+    ret = njs_fs_mode(vm, njs_value_arg(&mode), 0666, &md);
+    if (njs_slow_path(ret != NJS_OK)) {
         return NJS_ERROR;
     }
 
@@ -3295,15 +3295,14 @@ static int
 njs_fs_flags(njs_vm_t *vm, njs_value_t *value, int default_flags)
 {
     njs_str_t       flags;
-    njs_int_t       ret;
     njs_fs_entry_t  *fl;
 
-    if (njs_value_is_undefined(value)) {
+    if (njs_value_is_null_or_undefined(value)) {
         return default_flags;
     }
 
-    ret = njs_value_to_string(vm, value, value);
-    if (njs_slow_path(ret != NJS_OK)) {
+    if (njs_slow_path(!njs_value_is_string(value))) {
+        njs_vm_type_error(vm, "\"flags\" must be a string");
         return -1;
     }
 
@@ -3321,25 +3320,72 @@ njs_fs_flags(njs_vm_t *vm, njs_value_t *value, int default_flags)
 }
 
 
-static mode_t
-njs_fs_mode(njs_vm_t *vm, njs_value_t *value, mode_t default_mode)
+static njs_int_t
+njs_fs_mode(njs_vm_t *vm, njs_value_t *value, mode_t default_mode,
+    mode_t *mode)
 {
-    int64_t    i64;
-    njs_int_t  ret;
+    double     num;
+    u_char     *p, *end;
+    uint64_t   octal;
+    njs_str_t  str;
 
-    /* GCC complains about uninitialized i64. */
-    i64 = 0;
-
-    if (njs_value_is_undefined(value)) {
-        return default_mode;
+    if (njs_value_is_null_or_undefined(value)) {
+        *mode = default_mode;
+        return NJS_OK;
     }
 
-    ret = njs_value_to_integer(vm, value, &i64);
-    if (njs_slow_path(ret != NJS_OK)) {
-        return (mode_t) -1;
+    if (njs_value_is_string(value)) {
+        njs_value_string_get(vm, value, &str);
+
+        if (str.length == 0) {
+            goto invalid;
+        }
+
+        octal = 0;
+        end = str.start + str.length;
+
+        for (p = str.start; p < end; p++) {
+            if (*p < '0' || *p > '7') {
+                goto invalid;
+            }
+
+            octal = octal * 8 + (*p - '0');
+
+            if (octal > UINT32_MAX) {
+                goto range;
+            }
+        }
+
+        *mode = (mode_t) octal;
+        return NJS_OK;
     }
 
-    return (mode_t) i64;
+    if (!njs_value_is_number(value)) {
+        goto invalid;
+    }
+
+    num = njs_value_number(value);
+
+    if (!(num >= 0 && num <= UINT32_MAX) || num != (uint32_t) num) {
+        goto range;
+    }
+
+    *mode = (mode_t) num;
+
+    return NJS_OK;
+
+invalid:
+
+    njs_vm_type_error(vm, "\"mode\" must be a number or an octal string");
+
+    return NJS_ERROR;
+
+range:
+
+    njs_vm_range_error(vm, "\"mode\" must be an integer in the range "
+                       "0..4294967295");
+
+    return NJS_ERROR;
 }
 
 
