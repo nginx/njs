@@ -6463,6 +6463,7 @@ ngx_http_qjs_ext_request_body(JSContext *cx, JSValueConst this_val, int type)
         }
 
         JS_FreeValue(cx, req->request_body);
+        req->request_body = JS_UNDEFINED;
     }
 
     r = req->opaque.external;
