@@ -14,6 +14,9 @@
 #include "ngx_js_http.h"
 
 
+#define NGX_JS_DEFAULT_REUSE  128
+
+
 typedef struct {
     ngx_queue_t          labels;
 } ngx_js_console_t;
@@ -1128,10 +1131,11 @@ ngx_qjs_clone(ngx_js_ctx_t *ctx, ngx_js_loc_conf_t *cf, void *external)
     memcpy(engine, cf->engine, sizeof(ngx_engine_t));
     engine->pool = mp;
     engine->u.qjs.ctx = NULL;
+    engine->u.qjs.reuse_queue = NULL;
     ctx->conf = cf;
 
-    if (cf->reuse_queue != NULL) {
-        engine->u.qjs.ctx = ngx_js_queue_pop(cf->reuse_queue);
+    if (cf->reuse != 0 && cf->engine->u.qjs.reuse_queue != NULL) {
+        engine->u.qjs.ctx = ngx_js_queue_pop(cf->engine->u.qjs.reuse_queue);
         if (engine->u.qjs.ctx != NULL) {
             ngx_log_debug1(NGX_LOG_DEBUG_HTTP, ctx->log, 0,
                            "js reused context: %p", engine->u.qjs.ctx);
@@ -1348,27 +1352,6 @@ ngx_qjs_clear_events(ngx_js_ctx_t *ctx)
 }
 
 
-static void
-ngx_js_cleanup_reuse_ctx(void *data)
-{
-    JSRuntime  *rt;
-    JSContext  *cx;
-
-    ngx_js_queue_t  *reuse = data;
-
-    for ( ;; ) {
-        cx = ngx_js_queue_pop(reuse);
-        if (cx == NULL) {
-            break;
-        }
-
-        rt = JS_GetRuntime(cx);
-        JS_FreeContext(cx);
-        JS_FreeRuntime(rt);
-    }
-}
-
-
 void
 ngx_engine_qjs_destroy(ngx_engine_t *e, ngx_js_ctx_t *ctx,
     ngx_js_loc_conf_t *conf)
@@ -1379,7 +1362,7 @@ ngx_engine_qjs_destroy(ngx_engine_t *e, ngx_js_ctx_t *ctx,
     JSContext            *cx, *old;
     ngx_uint_t            reusable;
     JSMemoryUsage         stats;
-    ngx_pool_cleanup_t   *cln;
+    ngx_js_queue_t       *queue;
     ngx_js_code_entry_t  *pc;
 
     cx = e->u.qjs.ctx;
@@ -1418,32 +1401,47 @@ ngx_engine_qjs_destroy(ngx_engine_t *e, ngx_js_ctx_t *ctx,
             reusable = 0;
         }
 
-    } else if (e->precompiled != NULL) {
-        pc = e->precompiled->start;
-        length = e->precompiled->items;
+    } else {
+        queue = e->u.qjs.reuse_queue;
 
-        for (i = 0; i < length; i++) {
-            js_free(cx, pc[i].code);
+        if (queue != NULL) {
+            for ( ;; ) {
+                old = ngx_js_queue_pop(queue);
+                if (old == NULL) {
+                    break;
+                }
+
+                rt = JS_GetRuntime(old);
+                JS_FreeContext(old);
+                JS_FreeRuntime(rt);
+            }
+        }
+
+        if (e->precompiled != NULL) {
+            pc = e->precompiled->start;
+            length = e->precompiled->items;
+
+            for (i = 0; i < length; i++) {
+                js_free(cx, pc[i].code);
+            }
         }
     }
 
     njs_mp_destroy(e->pool);
 
     if (conf != NULL && conf->reuse != 0 && reusable) {
-        if (conf->reuse_queue == NULL) {
-            conf->reuse_queue = ngx_js_queue_create(ngx_cycle->pool,
-                                                    conf->reuse);
-            if (conf->reuse_queue == NULL) {
+        queue = conf->engine->u.qjs.reuse_queue;
+
+        if (queue == NULL) {
+            queue = ngx_js_queue_create(ngx_cycle->pool,
+                                        conf->engine->u.qjs.reuse
+                                        ? conf->engine->u.qjs.reuse
+                                        : NGX_JS_DEFAULT_REUSE);
+            if (queue == NULL) {
                 goto free_ctx;
             }
 
-            cln = ngx_pool_cleanup_add(ngx_cycle->pool, 0);
-            if (cln == NULL) {
-                goto free_ctx;
-            }
-
-            cln->handler = ngx_js_cleanup_reuse_ctx;
-            cln->data = conf->reuse_queue;
+            conf->engine->u.qjs.reuse_queue = queue;
         }
 
         /*
@@ -1469,14 +1467,14 @@ ngx_engine_qjs_destroy(ngx_engine_t *e, ngx_js_ctx_t *ctx,
             }
         }
 
-        if (conf->reuse_queue->size == conf->reuse_queue->capacity) {
-            old = ngx_js_queue_shift(conf->reuse_queue);
+        if (queue->size == queue->capacity) {
+            old = ngx_js_queue_shift(queue);
             rt = JS_GetRuntime(old);
             JS_FreeContext(old);
             JS_FreeRuntime(rt);
         }
 
-        if (ngx_js_queue_push(conf->reuse_queue, cx) != NGX_OK) {
+        if (ngx_js_queue_push(queue, cx) != NGX_OK) {
             goto free_ctx;
         }
 
@@ -4773,7 +4771,6 @@ ngx_js_create_conf(ngx_conf_t *cf, size_t size)
     /*
      * set by ngx_pcalloc():
      *
-     *     conf->reuse_queue = NULL;
      *     conf->fetch_proxy_auth_header = { 0, NULL };
      */
 
@@ -4916,7 +4913,16 @@ ngx_js_merge_conf(ngx_conf_t *cf, void *parent, void *child,
     ngx_js_merge_conftime_loc_conf(conf, prev);
 
     ngx_conf_merge_msec_value(conf->timeout, prev->timeout, 60000);
-    ngx_conf_merge_size_value(conf->reuse, prev->reuse, 128);
+
+    /*
+     * Keep NGX_CONF_UNSET_SIZE so unset scopes do not inflate
+     * conf->engine->u.qjs.reuse to NGX_JS_DEFAULT_REUSE below.
+     */
+
+    if (conf->reuse == NGX_CONF_UNSET_SIZE) {
+        conf->reuse = prev->reuse;
+    }
+
     ngx_conf_merge_size_value(conf->reuse_max_size, prev->reuse_max_size,
                               4 * 1024 * 1024);
     ngx_conf_merge_size_value(conf->buffer_size, prev->buffer_size, 16384);
@@ -4946,6 +4952,16 @@ ngx_js_merge_conf(ngx_conf_t *cf, void *parent, void *child,
     {
         return NGX_CONF_ERROR;
     }
+
+#if (NJS_HAVE_QUICKJS)
+    if (conf->engine != NULL
+        && conf->engine->type == NGX_ENGINE_QJS
+        && conf->reuse != NGX_CONF_UNSET_SIZE
+        && conf->reuse > conf->engine->u.qjs.reuse)
+    {
+        conf->engine->u.qjs.reuse = conf->reuse;
+    }
+#endif
 
 #if (NGX_SSL)
 
