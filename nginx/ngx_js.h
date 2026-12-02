@@ -133,9 +133,8 @@ typedef struct {
 #define _NGX_JS_COMMON_LOC_CONF                                               \
     ngx_uint_t             type;                                              \
     ngx_engine_t          *engine;                                            \
-    ngx_uint_t             reuse;                                             \
+    size_t                 reuse;                                             \
     size_t                 reuse_max_size;                                    \
-    ngx_js_queue_t        *reuse_queue;                                       \
     ngx_str_t              cwd;                                               \
     ngx_array_t           *imports;                                           \
     ngx_array_t           *paths;                                             \
@@ -302,6 +301,8 @@ struct ngx_engine_s {
 #if (NJS_HAVE_QUICKJS)
         struct {
             JSContext          *ctx;
+            size_t              reuse;
+            ngx_js_queue_t     *reuse_queue;
         } qjs;
 #endif
     } u;
