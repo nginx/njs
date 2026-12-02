@@ -1156,7 +1156,7 @@ static JSValue
 qjs_text_encoder_encode_into(JSContext *cx, JSValueConst this_val, int argc,
     JSValueConst *argv)
 {
-    int                   read, written;
+    int                   rc, read, written;
     void                  *te;
     size_t                size;
     u_char                *to, *to_end;
@@ -1175,14 +1175,19 @@ qjs_text_encoder_encode_into(JSContext *cx, JSValueConst this_val, int argc,
         return JS_ThrowTypeError(cx, "The input argument must be a string");
     }
 
+    rc = qjs_is_uint8_array(cx, argv[1]);
+    if (rc <= 0) {
+        if (rc == 0) {
+            return JS_ThrowTypeError(cx, "The output argument must be a"
+                                     " Uint8Array");
+        }
+
+        return JS_EXCEPTION;
+    }
+
     ret = qjs_typed_array_data(cx, argv[1], &dst);
     if (JS_IsException(ret)) {
         return ret;
-    }
-
-    if (!qjs_is_uint8_array(cx, argv[1])) {
-        return JS_ThrowTypeError(cx, "The output argument must be a"
-                                 " Uint8Array");
     }
 
     utf8.start = (u_char *) JS_ToCStringLen(cx, &utf8.length, argv[0]);

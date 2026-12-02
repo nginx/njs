@@ -73,9 +73,24 @@ let detached_tsuite = {
 
     T: async (params) => {
         let td = new TextEncoder();
-        let uint8 = new Uint8Array(10);
+        let uint8 = new Uint8Array(params.size || 10);
 
-        detach(uint8.buffer);
+        if (params.hasInstance) {
+            Object.defineProperty(Uint8Array, Symbol.hasInstance, {
+                value: () => {
+                    if (params.throws) {
+                        throw new TypeError('hasInstance');
+                    }
+
+                    detach(uint8.buffer);
+                    return true;
+                },
+                configurable: true
+            });
+
+        } else {
+            detach(uint8.buffer);
+        }
 
         try {
             td.encodeInto("test", uint8);
@@ -86,6 +101,9 @@ let detached_tsuite = {
             } else {
                 throw e;
             }
+
+        } finally {
+            delete Uint8Array[Symbol.hasInstance];
         }
 
         throw Error('Expected TypeError not thrown');
@@ -93,6 +111,10 @@ let detached_tsuite = {
 
     tests: [
         { },
+        { hasInstance: true, size: 4096,
+          skip: () => (typeof njs == 'undefined' || njs.engine != 'QuickJS') },
+        { hasInstance: true, throws: true,
+          skip: () => (typeof njs == 'undefined' || njs.engine != 'QuickJS') },
     ],
 };
 
