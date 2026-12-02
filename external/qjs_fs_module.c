@@ -1213,7 +1213,7 @@ qjs_fs_readdir(JSContext *cx, JSValueConst this_val, int argc,
 
     result = JS_NewArray(cx);
     if (JS_IsException(result)) {
-        return JS_EXCEPTION;
+        goto done;
     }
 
     for ( ;; ) {
@@ -1244,29 +1244,32 @@ qjs_fs_readdir(JSContext *cx, JSValueConst this_val, int argc,
 
         ename = qjs_fs_encode(cx, encoding, &str);
         if (JS_IsException(ename)) {
-            JS_FreeValue(cx, result);
-            goto done;
+            goto fail;
         }
 
         if (!types) {
             if (JS_DefinePropertyValueUint32(cx, result, idx++, ename, 0) < 0) {
-                JS_FreeValue(cx, result);
-                goto done;
+                goto fail;
             }
 
         } else {
             v = qjs_fs_dirent_create(cx, ename, entry);
             if (JS_IsException(v)) {
-                JS_FreeValue(cx, result);
-                goto done;
+                goto fail;
             }
 
             if (JS_DefinePropertyValueUint32(cx, result, idx++, v, 0) < 0) {
-                JS_FreeValue(cx, result);
-                goto done;
+                goto fail;
             }
         }
     }
+
+    goto done;
+
+fail:
+
+    JS_FreeValue(cx, result);
+    result = JS_EXCEPTION;
 
 done:
 
