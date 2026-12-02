@@ -6,6 +6,7 @@
 
 
 #include <qjs.h>
+#include <math.h>
 
 static JSValue qjs_query_string_parse(JSContext *ctx, JSValueConst this_val,
     int argc, JSValueConst *argv);
@@ -20,7 +21,7 @@ static JSValue qjs_query_string_decode(JSContext *cx, const u_char *start,
 static int qjs_query_string_encode(njs_chb_t *chain, njs_str_t *str);
 static JSValue qjs_query_string_parser(JSContext *cx, u_char *query,
     u_char *end, njs_str_t *sep, njs_str_t *eq, JSValue decode,
-    unsigned max_keys);
+    uint32_t max_keys);
 static JSModuleDef *qjs_querystring_init(JSContext *ctx, const char *name);
 
 
@@ -44,8 +45,9 @@ static JSValue
 qjs_query_string_parse(JSContext *cx, JSValueConst this_val, int argc,
     JSValueConst *argv)
 {
-    int64_t    max_keys;
+    double     num;
     JSValue    options, ret, decode, native;
+    uint32_t   max_keys;
     njs_str_t  str, sep, eq;
 
     sep.start = NULL;
@@ -77,18 +79,21 @@ qjs_query_string_parse(JSContext *cx, JSValueConst this_val, int argc,
             goto fail;
         }
 
-        if (!JS_IsUndefined(ret)) {
-            if (JS_ToInt64(cx, &max_keys, ret) < 0) {
+        if (JS_IsNumber(ret)) {
+            if (JS_ToFloat64(cx, &num, ret) < 0) {
                 JS_FreeValue(cx, ret);
                 goto fail;
             }
 
-            JS_FreeValue(cx, ret);
+            if (isnan(num) || num <= 0 || num > UINT32_MAX) {
+                max_keys = 0;
 
-            if (max_keys < 0) {
-                max_keys = INT64_MAX;
+            } else {
+                max_keys = (uint32_t) num;
             }
         }
+
+        JS_FreeValue(cx, ret);
 
         decode = JS_GetPropertyStr(cx, options, "decodeURIComponent");
         if (JS_IsException(decode)) {
@@ -484,12 +489,12 @@ qjs_vm_query_string_parse(JSContext *cx, u_char *start, u_char *end)
 
 static JSValue
 qjs_query_string_parser(JSContext *cx, u_char *query, u_char *end,
-    njs_str_t *sep, njs_str_t *eq, JSValue decode, unsigned max_keys)
+    njs_str_t *sep, njs_str_t *eq, JSValue decode, uint32_t max_keys)
 {
     size_t     size;
     u_char     *part, *key, *val;
     JSValue    obj;
-    unsigned   count;
+    uint32_t   count;
     njs_str_t  sep_val, eq_val;
 
     if (sep == NULL || sep->length == 0) {
@@ -514,7 +519,7 @@ qjs_query_string_parser(JSContext *cx, u_char *query, u_char *end,
     key = query;
 
     while (key < end) {
-        if (count++ == max_keys) {
+        if (max_keys != 0 && count++ == max_keys) {
             break;
         }
 

@@ -8,11 +8,12 @@
 
 #include <njs.h>
 #include <njs_string.h>
+#include <math.h>
 
 
 static njs_int_t njs_query_string_parser(njs_vm_t *vm, u_char *query,
     u_char *end, const njs_str_t *sep, const njs_str_t *eq,
-    njs_function_t *decode, njs_uint_t max_keys, njs_value_t *retval);
+    njs_function_t *decode, uint32_t max_keys, njs_value_t *retval);
 static njs_int_t njs_query_string_parse(njs_vm_t *vm, njs_value_t *args,
     njs_uint_t nargs, njs_index_t unused, njs_value_t *retval);
 static njs_int_t njs_query_string_stringify(njs_vm_t *vm, njs_value_t *args,
@@ -375,7 +376,8 @@ static njs_int_t
 njs_query_string_parse(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
     njs_index_t unused, njs_value_t *retval)
 {
-    int64_t             max_keys;
+    double              num;
+    uint32_t            max_keys;
     njs_int_t           ret;
     njs_str_t           str, sep, eq;
     njs_value_t         *this, *string, *options, *arg, *val;
@@ -427,16 +429,14 @@ njs_query_string_parse(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
     if (njs_value_is_object(options)) {
         val = njs_vm_object_prop(vm, options, &njs_max_keys_str, &value);
 
-        if (val != NULL) {
-            if (!njs_value_is_valid_number(val)) {
-                njs_vm_type_error(vm, "is not a number");
-                return NJS_ERROR;
-            }
+        if (val != NULL && njs_value_is_number(val)) {
+            num = njs_value_number(val);
 
-            max_keys = njs_value_number(val);
+            if (isnan(num) || num <= 0 || num > UINT32_MAX) {
+                max_keys = 0;
 
-            if (max_keys == 0) {
-                max_keys = INT64_MAX;
+            } else {
+                max_keys = (uint32_t) num;
             }
         }
 
@@ -481,12 +481,12 @@ njs_vm_query_string_parse(njs_vm_t *vm, u_char *start, u_char *end,
 static njs_int_t
 njs_query_string_parser(njs_vm_t *vm, u_char *query, u_char *end,
     const njs_str_t *sep, const njs_str_t *eq, njs_function_t *decode,
-    njs_uint_t max_keys, njs_value_t *retval)
+    uint32_t max_keys, njs_value_t *retval)
 {
     size_t              size;
     u_char              *part, *key, *val;
+    uint32_t            count;
     njs_int_t           ret;
-    njs_uint_t          count;
     njs_opaque_value_t  prototype;
 
     ret = njs_vm_object_alloc(vm, retval, NULL);
@@ -506,7 +506,7 @@ njs_query_string_parser(njs_vm_t *vm, u_char *query, u_char *end,
     key = query;
 
     while (key < end) {
-        if (count++ == max_keys) {
+        if (max_keys != 0 && count++ == max_keys) {
             break;
         }
 

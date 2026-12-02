@@ -19,7 +19,8 @@ declare module "querystring" {
 
         /**
          * The maximum number of keys to parse; defaults to `1000`.
-         * The `0` value removes limitations for counting keys.
+         * The `0` value, negative values and `Infinity` remove limitations
+         * for counting keys.  Values that are not numbers are ignored.
          */
         maxKeys?: number;
     }
