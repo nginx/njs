@@ -2019,6 +2019,7 @@ njs_fs_readdir(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
 
         value = njs_vm_array_push(vm, njs_value_arg(&result));
         if (njs_slow_path(value == NULL)) {
+            ret = NJS_ERROR;
             goto done;
         }
 
