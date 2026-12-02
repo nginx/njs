@@ -84,7 +84,7 @@ var testSync = () => new Promise((resolve, reject) => {
             throw new Error('fs.readdirSync - error 3');
         }
 
-        var dir = fs.readdirSync(dname, { withFileTypes: true });
+        var dir = fs.readdirSync(dname, { withFileTypes: {} });
         var dir_utf8 = fs.readdirSync(dname_utf8, { withFileTypes: true });
         if (dir.length != dir_utf8.length || dir.length != 3) {
             throw new Error('fs.readdirSync - error 4');
