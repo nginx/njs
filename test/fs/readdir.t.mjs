@@ -101,12 +101,18 @@ var testSync = () => new Promise((resolve, reject) => {
         }
 
         var dir_buffer = fs.readdirSync(dname, {encoding:'buffer'});
-        if (dir_buffer.length != 3 || !(dir_buffer[0] instanceof Buffer)) {
+        if (dir_buffer.length != 3
+            || dir_buffer.some((x) => !(x instanceof Buffer)
+                                      || !dir_test.includes(x.toString())))
+        {
             throw new Error('fs.readdirSync - error 7');
         }
 
         var dir_buffer_types = fs.readdirSync(dname, {encoding:'buffer', withFileTypes: true});
-        if (dir_buffer_types.length != 3 || !(dir_buffer_types[0].name instanceof Buffer)) {
+        if (dir_buffer_types.length != 3
+            || dir_buffer_types.some((x) => !(x.name instanceof Buffer)
+                                            || !dir_test.includes(x.name.toString())))
+        {
             throw new Error('fs.readdirSync - error 8');
         }
 
