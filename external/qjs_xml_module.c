@@ -760,7 +760,7 @@ qjs_xml_node_attr_modify(JSContext *cx, JSValue current, const u_char *name,
     if (JS_IsNullOrUndefined(setval)) {
         attr = xmlHasProp(node->node, name);
 
-        if (attr != NULL) {
+        if (attr != NULL && attr->type == XML_ATTRIBUTE_NODE) {
             xmlRemoveProp(attr);
         }
 
