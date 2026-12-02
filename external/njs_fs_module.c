@@ -2023,7 +2023,7 @@ njs_fs_readdir(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
         }
 
         if (encoding == NULL) {
-            ret = njs_buffer_set(vm, njs_value_arg(&ename), s.start, s.length);
+            ret = njs_buffer_new(vm, njs_value_arg(&ename), s.start, s.length);
 
         } else {
             ret = encoding->encode(vm, njs_value_arg(&ename), &s);
