@@ -133,7 +133,7 @@ $t->write_file('test.js', <<EOF);
 
 EOF
 
-$t->try_run('no njs')->plan(32);
+$t->try_run('no njs')->plan(34);
 
 ###############################################################################
 
@@ -224,6 +224,16 @@ is(get_json('/object?a=%D8%C2%A2'), qq/{"a":"\x{fffd}\x{a2}"}/,
 	'valid UTF-8 after invalid UTF-8');
 is(get_json('/object?a=%ED%A0%80'), qq/{"a":"\x{fffd}\x{fffd}\x{fffd}"}/,
 	'UTF-8 encoded surrogate');
+
+TODO: {
+local $TODO = 'not yet' unless has_version('1.0.3');
+
+is(get_json('/object?' . ('&' x 1000) . 'a=1'), '{"a":"1"}',
+	'r.args after 1000 empty segments');
+like(http_get('/keys?' . ('a=1&' x 1000) . 'b=2'), qr/^a,b$/m,
+	'r.args after 1000 segments');
+
+}
 
 ###############################################################################
 

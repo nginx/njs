@@ -483,7 +483,7 @@ exception:
 JSValue
 qjs_vm_query_string_parse(JSContext *cx, u_char *start, u_char *end)
 {
-    return qjs_query_string_parser(cx, start, end, NULL, NULL, JS_NULL, 1000);
+    return qjs_query_string_parser(cx, start, end, NULL, NULL, JS_NULL, 0);
 }
 
 
