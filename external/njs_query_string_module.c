@@ -474,7 +474,7 @@ njs_vm_query_string_parse(njs_vm_t *vm, u_char *start, u_char *end,
     njs_value_t *retval)
 {
     return njs_query_string_parser(vm, start, end, &njs_sep_default,
-                                   &njs_eq_default, NULL, 1000, retval);
+                                   &njs_eq_default, NULL, 0, retval);
 }
 
 
