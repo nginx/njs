@@ -147,6 +147,8 @@ async function fs_module() {
 
     fs.mkdirSync('a/b/c', {recursive: true});
     await fs.promises.mkdir('d/e/f', {recursive: false});
+    fs.mkdirSync('g', '755');
+    fs.writeFileSync('h', 'data', {mode: '644'});
 
     fs.rmdirSync('a/b/c', {recursive: true});
     await fs.promises.rmdir('d/e/f', {recursive: false});
