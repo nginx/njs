@@ -53,7 +53,9 @@ let parse_tsuite = {
             }
         }
 
-        if (!compareObjects(r, params.expected)) {
+        if (!compareObjects(params.expected, r)
+            || !compareObjects(r, params.expected))
+        {
             throw Error(`unexpected output "${JSON.stringify(r)}" != "${JSON.stringify(params.expected)}"`);
         }
 
@@ -98,10 +100,23 @@ let parse_tsuite = {
         { value: 'bazαααfuz&muzαααtax', sep: null, eq: 'ααα', expected: { baz:'fuz', 'muz':'tax' } },
 
         { value: 'baz=fuz&muz=tax', sep: null, eq: null, options: { maxKeys: 1 }, expected: { baz:'fuz' } },
+        { value: 'baz=fuz&muz=tax', sep: null, eq: null, options: { maxKeys: 0 },
+          expected: { baz:'fuz', muz:'tax' } },
         { value: 'baz=fuz&muz=tax', sep: null, eq: null, options: { maxKeys: -1 },
           expected: { baz:'fuz', muz:'tax' } },
-        { value: 'baz=fuz&muz=tax', sep: null, eq: null, options: { maxKeys: { valueOf: () => { throw 'Oops'; } }},
-          exception: 'Oops' },
+        { value: 'baz=fuz&muz=tax', sep: null, eq: null,
+          options: { maxKeys: Infinity }, expected: { baz:'fuz', muz:'tax' } },
+        { value: 'baz=fuz&muz=tax', sep: null, eq: null,
+          options: { maxKeys: 2 ** 32 }, expected: { baz:'fuz', muz:'tax' } },
+        { value: 'baz=fuz&muz=tax', sep: null, eq: null, options: { maxKeys: '1' },
+          expected: { baz:'fuz', muz:'tax' } },
+        { value: 'baz=fuz&muz=tax', sep: null, eq: null, options: { maxKeys: null },
+          expected: { baz:'fuz', muz:'tax' } },
+        { value: '&'.repeat(1000) + 'baz=fuz', sep: null, eq: null,
+          options: { maxKeys: null }, expected: {} },
+        { value: 'baz=fuz&muz=tax', sep: null, eq: null,
+          options: { maxKeys: { valueOf: () => { throw 'Oops'; } }},
+          expected: { baz:'fuz', muz:'tax' } },
         { value: 'baz=fuz&muz=tax', sep: null, eq: null,
           options: { decodeURIComponent: (s) => `|${s}|` }, expected: { '|baz|':'|fuz|', '|muz|':'|tax|' } },
         { value: 'baz=fuz&muz=tax', sep: null, eq: null,
