@@ -1212,7 +1212,7 @@ njs_xml_node_attr_handler(njs_vm_t *vm, xmlNode *current, njs_str_t *name,
 
         attr = xmlHasProp(current, name_c);
 
-        if (attr != NULL) {
+        if (attr != NULL && attr->type == XML_ATTRIBUTE_NODE) {
             xmlRemoveProp(attr);
         }
 
