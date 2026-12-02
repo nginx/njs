@@ -751,7 +751,7 @@ static JSValue
 qjs_fs_read(JSContext *cx, JSValueConst this_val, int argc,
     JSValueConst *argv, int calltype)
 {
-    int        fd, fd_offset;
+    int        fd, fd_offset, has_length;
     int64_t    length, pos, offset;
     ssize_t    n;
     JSValue    ret, result;
@@ -775,13 +775,32 @@ qjs_fs_read(JSContext *cx, JSValueConst this_val, int argc,
         }
     }
 
+    if (JS_ToInt64(cx, &offset, argv[fd_offset + 2]) < 0) {
+        return JS_EXCEPTION;
+    }
+
+    has_length = 0;
+    length = 0;
+
+    if (!JS_IsUndefined(argv[fd_offset + 3])) {
+        if (JS_ToInt64(cx, &length, argv[fd_offset + 3]) < 0) {
+            return JS_EXCEPTION;
+        }
+
+        has_length = 1;
+    }
+
+    pos = -1;
+
+    if (!JS_IsNullOrUndefined(argv[fd_offset + 4])) {
+        if (JS_ToInt64(cx, &pos, argv[fd_offset + 4]) < 0) {
+            return JS_EXCEPTION;
+        }
+    }
+
     ret = qjs_typed_array_data(cx, argv[fd_offset + 1], &buffer);
     if (JS_IsException(ret)) {
         return ret;
-    }
-
-    if (JS_ToInt64(cx, &offset, argv[fd_offset + 2]) < 0) {
-        return JS_EXCEPTION;
     }
 
     if (offset < 0 || (size_t) offset > buffer.length) {
@@ -793,11 +812,7 @@ qjs_fs_read(JSContext *cx, JSValueConst this_val, int argc,
     buffer.length -= offset;
     buffer.start += offset;
 
-    if (!JS_IsUndefined(argv[fd_offset + 3])) {
-        if (JS_ToInt64(cx, &length, argv[fd_offset + 3]) < 0) {
-            return JS_EXCEPTION;
-        }
-
+    if (has_length) {
         if (length < 0 || (size_t) length > buffer.length) {
             JS_ThrowRangeError(cx, "length is out of range (must be <= %zu)",
                                buffer.length);
@@ -805,14 +820,6 @@ qjs_fs_read(JSContext *cx, JSValueConst this_val, int argc,
         }
 
         buffer.length = length;
-    }
-
-    pos = -1;
-
-    if (!JS_IsNullOrUndefined(argv[fd_offset + 4])) {
-        if (JS_ToInt64(cx, &pos, argv[fd_offset + 4]) < 0) {
-            return JS_EXCEPTION;
-        }
     }
 
     if (pos == -1) {
@@ -1993,7 +2000,7 @@ static JSValue
 qjs_fs_write(JSContext *cx, JSValueConst this_val, int argc,
     JSValueConst *argv, int calltype)
 {
-    int                          fd, fd_offset;
+    int                          fd, fd_offset, has_length;
     u_char                       *to_free_content;
     int64_t                      length, pos, offset;
     ssize_t                      n;
@@ -2073,12 +2080,31 @@ qjs_fs_write(JSContext *cx, JSValueConst this_val, int argc,
      * fs.writeSync(fd, buffer, offset[, length[, position]])
      */
 
-    v = qjs_typed_array_data(cx, buffer, &content);
-    if (JS_IsException(v)) {
+    if (JS_ToInt64(cx, &offset, argv[fd_offset + 2]) < 0) {
         return JS_EXCEPTION;
     }
 
-    if (JS_ToInt64(cx, &offset, argv[fd_offset + 2]) < 0) {
+    has_length = 0;
+    length = 0;
+
+    v = argv[fd_offset + 3];
+    if (!JS_IsNullOrUndefined(v)) {
+        if (JS_ToInt64(cx, &length, v) < 0) {
+            return JS_EXCEPTION;
+        }
+
+        has_length = 1;
+    }
+
+    v = argv[fd_offset + 4];
+    if (!JS_IsNullOrUndefined(v)) {
+        if (JS_ToInt64(cx, &pos, v) < 0) {
+            return JS_EXCEPTION;
+        }
+    }
+
+    v = qjs_typed_array_data(cx, buffer, &content);
+    if (JS_IsException(v)) {
         return JS_EXCEPTION;
     }
 
@@ -2091,12 +2117,7 @@ qjs_fs_write(JSContext *cx, JSValueConst this_val, int argc,
     content.length -= offset;
     content.start += offset;
 
-    v = argv[fd_offset + 3];
-    if (!JS_IsNullOrUndefined(v)) {
-        if (JS_ToInt64(cx, &length, v) < 0) {
-            return JS_EXCEPTION;
-        }
-
+    if (has_length) {
         if (length < 0 || (size_t) length > content.length) {
             JS_ThrowRangeError(cx, "length is out of range (must be <= %zu)",
                                content.length);
@@ -2104,13 +2125,6 @@ qjs_fs_write(JSContext *cx, JSValueConst this_val, int argc,
         }
 
         content.length = length;
-    }
-
-    v = argv[fd_offset + 4];
-    if (!JS_IsNullOrUndefined(v)) {
-        if (JS_ToInt64(cx, &pos, v) < 0) {
-            return JS_EXCEPTION;
-        }
     }
 
 process:

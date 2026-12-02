@@ -1292,6 +1292,46 @@ let options_tsuite = {
     ],
 };
 
+async function detached_buffer_test(params) {
+    let fn = `${test_dir}/fs_detached`;
+    fs.writeFileSync(fn, "ABCD");
+
+    let fd = fs.openSync(fn, params.flags);
+    let buf = new Uint8Array(4096);
+    let offset = {
+        valueOf() {
+            detach(buf.buffer);
+            return 0;
+        }
+    };
+
+    try {
+        fs[params.method](fd, buf, offset, 4, 0);
+        throw Error(`${params.method} accepted detached buffer`);
+
+    } catch (e) {
+        if (!(e instanceof TypeError)) {
+            throw e;
+        }
+
+    } finally {
+        fs.closeSync(fd);
+    }
+
+    return 'SUCCESS';
+}
+
+let detached_buffer_tsuite = {
+    name: "fs readSync/writeSync detached buffer",
+    skip: () => (!has_buffer() || !is_detach_available()),
+    T: detached_buffer_test,
+    prepare_args: (args) => args,
+    tests: [
+        { method: "readSync", flags: "r" },
+        { method: "writeSync", flags: "w" },
+    ],
+};
+
 run([
     readFile_tsuite,
     readFileSync_tsuite,
@@ -1323,5 +1363,6 @@ run([
     writeFh_tsuite,
     closeSync_tsuite,
     options_tsuite,
+    detached_buffer_tsuite,
 ])
 .then($DONE, $DONE);

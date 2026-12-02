@@ -1695,6 +1695,7 @@ njs_fs_read(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
     ssize_t             n;
     njs_int_t           ret;
     njs_str_t           data;
+    njs_bool_t          has_length;
     njs_uint_t          fd_offset;
     njs_value_t         *buffer, *value;
     njs_opaque_value_t  result;
@@ -1714,15 +1715,39 @@ njs_fs_read(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
      */
 
     buffer = njs_arg(args, nargs, fd_offset + 1);
-    ret = njs_value_buffer_get(vm, buffer, &data);
-    if (njs_slow_path(ret != NJS_OK)) {
-        return NJS_ERROR;
-    }
 
     ret = njs_value_to_integer(vm, njs_arg(args, nargs, fd_offset + 2),
                                &offset);
     if (njs_slow_path(ret != NJS_OK)) {
         return ret;
+    }
+
+    has_length = 0;
+    length = 0;
+
+    value = njs_arg(args, nargs, fd_offset + 3);
+
+    if (!njs_value_is_undefined(value)) {
+        ret = njs_value_to_integer(vm, value, &length);
+        if (njs_slow_path(ret != NJS_OK)) {
+            return ret;
+        }
+
+        has_length = 1;
+    }
+
+    value = njs_arg(args, nargs, fd_offset + 4);
+
+    if (!njs_value_is_null_or_undefined(value)) {
+        ret = njs_value_to_integer(vm, value, &pos);
+        if (njs_slow_path(ret != NJS_OK)) {
+            return ret;
+        }
+    }
+
+    ret = njs_value_buffer_get(vm, buffer, &data);
+    if (njs_slow_path(ret != NJS_OK)) {
+        return NJS_ERROR;
     }
 
     if (njs_slow_path(offset < 0 || (size_t) offset > data.length)) {
@@ -1734,14 +1759,7 @@ njs_fs_read(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
     data.length -= offset;
     data.start += offset;
 
-    value = njs_arg(args, nargs, fd_offset + 3);
-
-    if (!njs_value_is_undefined(value)) {
-        ret = njs_value_to_integer(vm, value, &length);
-        if (njs_slow_path(ret != NJS_OK)) {
-            return ret;
-        }
-
+    if (has_length) {
         if (njs_slow_path(length < 0 || (size_t) length > data.length)) {
             njs_vm_range_error(vm, "length is out of range (must be <= %z)",
                                data.length);
@@ -1749,15 +1767,6 @@ njs_fs_read(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
         }
 
         data.length = length;
-    }
-
-    value = njs_arg(args, nargs, fd_offset + 4);
-
-    if (!njs_value_is_null_or_undefined(value)) {
-        ret = njs_value_to_integer(vm, value, &pos);
-        if (njs_slow_path(ret != NJS_OK)) {
-            return ret;
-        }
     }
 
     if (pos == -1) {
@@ -2569,6 +2578,7 @@ njs_fs_write(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
     ssize_t                      n;
     njs_int_t                    ret;
     njs_str_t                    data;
+    njs_bool_t                   has_length;
     njs_uint_t                   fd_offset;
     njs_value_t                  *buffer, *value;
     njs_opaque_value_t           result;
@@ -2623,15 +2633,38 @@ njs_fs_write(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
      * fs.writeSync(fd, buffer, offset[, length[, position]])
      */
 
-    ret = njs_vm_value_to_bytes(vm, &data, buffer);
-    if (njs_slow_path(ret != NJS_OK)) {
-        return NJS_ERROR;
-    }
-
     ret = njs_value_to_integer(vm, njs_arg(args, nargs, fd_offset + 2),
                                &offset);
     if (njs_slow_path(ret != NJS_OK)) {
         return ret;
+    }
+
+    has_length = 0;
+    length = 0;
+
+    value = njs_arg(args, nargs, fd_offset + 3);
+
+    if (!njs_value_is_undefined(value)) {
+        ret = njs_value_to_integer(vm, value, &length);
+        if (njs_slow_path(ret != NJS_OK)) {
+            return ret;
+        }
+
+        has_length = 1;
+    }
+
+    value = njs_arg(args, nargs, fd_offset + 4);
+
+    if (!njs_value_is_null_or_undefined(value)) {
+        ret = njs_value_to_integer(vm, value, &pos);
+        if (njs_slow_path(ret != NJS_OK)) {
+            return ret;
+        }
+    }
+
+    ret = njs_vm_value_to_bytes(vm, &data, buffer);
+    if (njs_slow_path(ret != NJS_OK)) {
+        return NJS_ERROR;
     }
 
     if (njs_slow_path(offset < 0 || (size_t) offset > data.length)) {
@@ -2643,14 +2676,7 @@ njs_fs_write(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
     data.length -= offset;
     data.start += offset;
 
-    value = njs_arg(args, nargs, fd_offset + 3);
-
-    if (!njs_value_is_undefined(value)) {
-        ret = njs_value_to_integer(vm, value, &length);
-        if (njs_slow_path(ret != NJS_OK)) {
-            return ret;
-        }
-
+    if (has_length) {
         if (njs_slow_path(length < 0 || (size_t) length > data.length)) {
             njs_vm_range_error(vm, "length is out of range (must be <= %z)",
                                data.length);
@@ -2658,15 +2684,6 @@ njs_fs_write(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
         }
 
         data.length = length;
-    }
-
-    value = njs_arg(args, nargs, fd_offset + 4);
-
-    if (!njs_value_is_null_or_undefined(value)) {
-        ret = njs_value_to_integer(vm, value, &pos);
-        if (njs_slow_path(ret != NJS_OK)) {
-            return ret;
-        }
     }
 
 process:
