@@ -613,8 +613,8 @@ qjs_fs_mkdir(JSContext *cx, JSValueConst this_val, int argc,
         v = JS_GetPropertyStr(cx, options, "mode");
         if (!JS_IsUndefined(v) && !JS_IsException(v)) {
             md = qjs_fs_mode(cx, v, 0777);
+            JS_FreeValue(cx, v);
             if (md == (mode_t) -1) {
-                JS_FreeValue(cx, v);
                 return JS_EXCEPTION;
             }
         }
@@ -622,6 +622,7 @@ qjs_fs_mkdir(JSContext *cx, JSValueConst this_val, int argc,
         v = JS_GetPropertyStr(cx, options, "recursive");
         if (!JS_IsUndefined(v) && !JS_IsException(v)) {
             recursive = JS_ToBool(cx, v);
+            JS_FreeValue(cx, v);
         }
     }
 
@@ -918,8 +919,8 @@ qjs_fs_read_file(JSContext *cx, JSValueConst this_val, int argc,
         v = JS_GetPropertyStr(cx, options, "flag");
         if (!JS_IsUndefined(v) && !JS_IsException(v)) {
             flags = qjs_fs_flags(cx, v, O_RDONLY);
+            JS_FreeValue(cx, v);
             if (flags == -1) {
-                JS_FreeValue(cx, v);
                 return JS_EXCEPTION;
             }
         }
@@ -1180,6 +1181,7 @@ qjs_fs_readdir(JSContext *cx, JSValueConst this_val, int argc,
         v = JS_GetPropertyStr(cx, options, "withFileTypes");
         if (!JS_IsUndefined(v) && !JS_IsException(v)) {
             types = JS_ToBool(cx, v);
+            JS_FreeValue(cx, v);
         }
     }
 
@@ -1714,6 +1716,7 @@ qjs_fs_rmdir(JSContext *cx, JSValueConst this_val, int argc,
         v = JS_GetPropertyStr(cx, options, "recursive");
         if (!JS_IsUndefined(v) && !JS_IsException(v)) {
             recursive = JS_ToBool(cx, v);
+            JS_FreeValue(cx, v);
         }
     }
 
@@ -1877,6 +1880,7 @@ qjs_fs_stat(JSContext *cx, JSValueConst this_val, int argc, JSValueConst *argv,
 
         value = JS_GetPropertyStr(cx, options, "bigint");
         if (!JS_IsUndefined(value)) {
+            JS_FreeValue(cx, value);
             JS_ThrowTypeError(cx, "\"bigint\" is not supported");
             return JS_EXCEPTION;
         }
@@ -1885,6 +1889,7 @@ qjs_fs_stat(JSContext *cx, JSValueConst this_val, int argc, JSValueConst *argv,
             value = JS_GetPropertyStr(cx, options, "throwIfNoEntry");
             if (!JS_IsUndefined(value)) {
                 throw = JS_ToBool(cx, value);
+                JS_FreeValue(cx, value);
             }
         }
     }
@@ -2230,8 +2235,8 @@ qjs_fs_write_file(JSContext *cx, JSValueConst this_val, int argc,
         v = JS_GetPropertyStr(cx, options, "flag");
         if (!JS_IsUndefined(v) && !JS_IsException(v)) {
             flags = qjs_fs_flags(cx, v, O_CREAT | O_WRONLY);
+            JS_FreeValue(cx, v);
             if (flags == -1) {
-                JS_FreeValue(cx, v);
                 return JS_EXCEPTION;
             }
         }
@@ -2239,8 +2244,8 @@ qjs_fs_write_file(JSContext *cx, JSValueConst this_val, int argc,
         v = JS_GetPropertyStr(cx, options, "mode");
         if (!JS_IsUndefined(v) && !JS_IsException(v)) {
             md = qjs_fs_mode(cx, v, 0666);
+            JS_FreeValue(cx, v);
             if (md == (mode_t) -1) {
-                JS_FreeValue(cx, v);
                 return JS_EXCEPTION;
             }
         }
