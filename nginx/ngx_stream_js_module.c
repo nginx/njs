@@ -2401,9 +2401,10 @@ static JSValue
 ngx_stream_qjs_ext_send(JSContext *cx, JSValueConst this_val, int argc,
     JSValueConst *argv, int from_upstream)
 {
-    size_t                 byte_offset, byte_length, len;
-    JSValue                val, buf;
+    size_t                 len;
+    JSValue                val;
     unsigned               last_buf, flush;
+    njs_str_t              data;
     ngx_str_t              buffer;
     ngx_buf_t             *b;
     const char            *str;
@@ -2486,24 +2487,18 @@ ngx_stream_qjs_ext_send(JSContext *cx, JSValueConst this_val, int argc,
     }
 
     str = NULL;
-    buf = JS_UNDEFINED;
 
     if (JS_IsString(val)) {
         goto string;
     }
 
-    buf = JS_GetTypedArrayBuffer(cx, val, &byte_offset, &byte_length, NULL);
-    if (!JS_IsException(buf)) {
-        buffer.data = JS_GetArrayBuffer(cx, &buffer.len, buf);
-        if (buffer.data == NULL) {
-            JS_FreeValue(cx, buf);
-            return JS_EXCEPTION;
-        }
-
-        buffer.data += byte_offset;
-        buffer.len = byte_length;
+    if (!JS_IsException(qjs_typed_array_data(cx, val, &data))) {
+        buffer.data = data.start;
+        buffer.len = data.length;
 
     } else {
+        JS_FreeValue(cx, JS_GetException(cx));
+
 string:
 
         str = JS_ToCStringLen(cx, &buffer.len, val);
@@ -2580,8 +2575,6 @@ string:
         JS_FreeCString(cx, str);
     }
 
-    JS_FreeValue(cx, buf);
-
     return JS_UNDEFINED;
 
 out_of_memory:
@@ -2589,8 +2582,6 @@ out_of_memory:
     if (str != NULL) {
         JS_FreeCString(cx, str);
     }
-
-    JS_FreeValue(cx, buf);
 
     return JS_ThrowOutOfMemory(cx);
 }

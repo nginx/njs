@@ -1536,9 +1536,10 @@ ngx_qjs_value(JSContext *cx, const ngx_str_t *path)
 static ngx_int_t
 ngx_qjs_dump_obj(JSContext *cx, JSValueConst val, ngx_str_t *dst)
 {
-    size_t      len, byte_offset, byte_length;
+    size_t      len;
     u_char     *start, *p;
-    JSValue     buffer, stack;
+    JSValue     stack;
+    njs_str_t   data;
     ngx_str_t   str, stack_str;
 
     if (JS_IsNullOrUndefined(val)) {
@@ -1547,24 +1548,19 @@ ngx_qjs_dump_obj(JSContext *cx, JSValueConst val, ngx_str_t *dst)
         return NGX_OK;
     }
 
-    buffer = JS_GetTypedArrayBuffer(cx, val, &byte_offset, &byte_length, NULL);
-    if (!JS_IsException(buffer)) {
-        start = JS_GetArrayBuffer(cx, &dst->len, buffer);
-
-        JS_FreeValue(cx, buffer);
-
-        if (start != NULL) {
-            start += byte_offset;
-            dst->len = byte_length;
-
+    if (!JS_IsString(val)) {
+        if (!JS_IsException(qjs_typed_array_data(cx, val, &data))) {
+            dst->len = data.length;
             dst->data = js_malloc(cx, njs_max(dst->len, 1));
             if (dst->data == NULL) {
                 return NGX_ERROR;
             }
 
-            memcpy(dst->data, start, dst->len);
+            memcpy(dst->data, data.start, dst->len);
             return NGX_OK;
         }
+
+        JS_FreeValue(cx, JS_GetException(cx));
     }
 
     str.data = (u_char *) JS_ToCString(cx, val);
@@ -1707,10 +1703,10 @@ ngx_int_t
 ngx_qjs_string(JSContext *cx, ngx_pool_t *pool, JSValueConst val,
     ngx_str_t *dst)
 {
-    size_t         len, byte_offset, byte_length;
-    u_char        *start;
-    JSValue        buffer;
-    const char    *str;
+    size_t       len;
+    u_char      *start;
+    njs_str_t    data;
+    const char  *str;
 
     if (JS_IsNullOrUndefined(val)) {
         dst->data = NULL;
@@ -1722,25 +1718,19 @@ ngx_qjs_string(JSContext *cx, ngx_pool_t *pool, JSValueConst val,
         goto string;
     }
 
-    buffer = JS_GetTypedArrayBuffer(cx, val, &byte_offset, &byte_length, NULL);
-    if (!JS_IsException(buffer)) {
-        start = JS_GetArrayBuffer(cx, &dst->len, buffer);
+    if (!JS_IsException(qjs_typed_array_data(cx, val, &data))) {
+        dst->len = data.length;
 
-        JS_FreeValue(cx, buffer);
-
-        if (start != NULL) {
-            start += byte_offset;
-            dst->len = byte_length;
-
-            dst->data = ngx_pnalloc(pool, dst->len);
-            if (dst->data == NULL) {
-                return NGX_ERROR;
-            }
-
-            memcpy(dst->data, start, dst->len);
-            return NGX_OK;
+        dst->data = ngx_pnalloc(pool, dst->len);
+        if (dst->data == NULL) {
+            return NGX_ERROR;
         }
+
+        memcpy(dst->data, data.start, dst->len);
+        return NGX_OK;
     }
+
+    JS_FreeValue(cx, JS_GetException(cx));
 
 string:
 
@@ -1805,9 +1795,8 @@ ngx_qjs_bytes_copy(JSContext *cx, ngx_str_t *dst, const ngx_str_t *src)
 ngx_int_t
 ngx_qjs_value_bytes_copy(JSContext *cx, JSValueConst value, ngx_str_t *str)
 {
-    size_t       offset, length;
-    JSValue      buffer;
     ngx_int_t    rc;
+    njs_str_t    data;
     ngx_str_t    source;
     const char  *p;
 
@@ -1818,20 +1807,14 @@ ngx_qjs_value_bytes_copy(JSContext *cx, JSValueConst value, ngx_str_t *str)
     }
 
     if (!JS_IsString(value)) {
-        buffer = JS_GetTypedArrayBuffer(cx, value, &offset, &length, NULL);
-        if (!JS_IsException(buffer)) {
-            source.data = JS_GetArrayBuffer(cx, &source.len, buffer);
-            if (source.data != NULL) {
-                source.data += offset;
-                source.len = length;
-                rc = ngx_qjs_bytes_copy(cx, str, &source);
-                JS_FreeValue(cx, buffer);
+        if (!JS_IsException(qjs_typed_array_data(cx, value, &data))) {
+            source.data = data.start;
+            source.len = data.length;
 
-                return rc;
-            }
-
-            JS_FreeValue(cx, buffer);
+            return ngx_qjs_bytes_copy(cx, str, &source);
         }
+
+        JS_FreeValue(cx, JS_GetException(cx));
     }
 
     p = JS_ToCStringLen(cx, &source.len, value);

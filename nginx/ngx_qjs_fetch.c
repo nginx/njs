@@ -1177,9 +1177,9 @@ static JSValue
 ngx_qjs_fetch_response_ctor(JSContext *cx, JSValueConst new_target, int argc,
     JSValueConst *argv)
 {
-    size_t                  byte_offset, byte_length;
     u_char                 *p, *end;
-    JSValue                 init, value, body, proto, obj, buf;
+    JSValue                 init, value, body, proto, obj;
+    njs_str_t               data;
     ngx_str_t               bd;
     ngx_int_t               rc, ret;
     const char             *str;
@@ -1282,18 +1282,12 @@ ngx_qjs_fetch_response_ctor(JSContext *cx, JSValueConst new_target, int argc,
             goto string;
         }
 
-        buf = JS_GetTypedArrayBuffer(cx, body, &byte_offset, &byte_length, NULL);
-        if (!JS_IsException(buf)) {
-            bd.data = JS_GetArrayBuffer(cx, &bd.len, buf);
-
-            JS_FreeValue(cx, buf);
-
-            if (bd.data != NULL) {
-                bd.data += byte_offset;
-                bd.len = byte_length;
-            }
+        if (!JS_IsException(qjs_typed_array_data(cx, body, &data))) {
+            bd.data = data.start;
+            bd.len = data.length;
 
         } else {
+            JS_FreeValue(cx, JS_GetException(cx));
 
 string:
             str = JS_ToCStringLen(cx, &bd.len, body);
