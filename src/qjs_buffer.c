@@ -384,19 +384,14 @@ qjs_buffer_byte_length(JSContext *ctx, JSValueConst this_val, int argc,
     njs_str_t                    src;
     const qjs_buffer_encoding_t  *encoding;
 
-    if (JS_GetArrayBuffer(ctx, &size, argv[0]) != NULL) {
-        return JS_NewInt32(ctx, size);
-    }
-
-    ret = JS_GetTypedArrayBuffer(ctx, argv[0], NULL, &size, NULL);
-    if (!JS_IsException(ret)) {
-        JS_FreeValue(ctx, ret);
-        return JS_NewInt32(ctx, size);
-    }
-
     if (!JS_IsString(argv[0])) {
-        return JS_ThrowTypeError(ctx, "first argument is not a string "
-                                 "or Buffer-like object");
+        ret = qjs_typed_array_data(ctx, argv[0], &src);
+        if (JS_IsException(ret)) {
+            return JS_ThrowTypeError(ctx, "first argument is not a string "
+                                     "or Buffer-like object");
+        }
+
+        return JS_NewInt32(ctx, src.length);
     }
 
     encoding = qjs_buffer_encoding(ctx, argv[1], 1);
@@ -660,9 +655,11 @@ qjs_buffer_from(JSContext *ctx, JSValueConst this_val, int argc,
         return qjs_buffer_from_typed_array(ctx, ret, off, size, bytes, float32);
 
     } else if ((buf = JS_GetArrayBuffer(ctx, &size, argv[0])) != NULL) {
+        JS_FreeValue(ctx, JS_GetException(ctx));
         return qjs_buffer_ctor(ctx, JS_UNDEFINED, argc, argv);
 
     } else if (JS_IsObject(argv[0])) {
+        JS_FreeValue(ctx, JS_GetException(ctx));
         obj = argv[0];
         valueOf = JS_GetPropertyStr(ctx, obj, "valueOf");
         if (JS_IsException(valueOf)) {
@@ -1992,6 +1989,21 @@ qjs_buffer_from_typed_array(JSContext *ctx, JSValueConst arr_buf,
     uint32_t   *u32;
     njs_str_t  src, dst;
 
+    src.start = JS_GetArrayBuffer(ctx, &src.length, arr_buf);
+    if (src.start == NULL) {
+        JS_FreeValue(ctx, arr_buf);
+        return JS_EXCEPTION;
+    }
+
+    if (offset > src.length) {
+        JS_FreeValue(ctx, arr_buf);
+        return JS_ThrowTypeError(ctx, "ArrayBuffer is out of bounds");
+    }
+
+    if (size > src.length - offset) {
+        size = (src.length - offset) & ~(bytes - 1);
+    }
+
     size = size / bytes;
     offset = offset / bytes;
     buffer = qjs_buffer_alloc(ctx, size);
@@ -2005,13 +2017,6 @@ qjs_buffer_from_typed_array(JSContext *ctx, JSValueConst arr_buf,
         JS_FreeValue(ctx, arr_buf);
         JS_FreeValue(ctx, buffer);
         return ret;
-    }
-
-    src.start = JS_GetArrayBuffer(ctx, &src.length, arr_buf);
-    if (src.start == NULL) {
-        JS_FreeValue(ctx, arr_buf);
-        JS_FreeValue(ctx, buffer);
-        return JS_EXCEPTION;
     }
 
     p = dst.start;
