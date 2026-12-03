@@ -3071,11 +3071,22 @@ static char *
 qjs_fs_path(JSContext *cx, char storage[NJS_MAX_PATH + 1], JSValue src,
     const char *prop_name)
 {
-    u_char       *p;
-    JSValue      val;
-    qjs_bytes_t  bytes;
+    u_char      *p;
+    JSValue     val;
+    njs_str_t   bytes;
+    const char  *cstr;
 
-    if (!JS_IsString(src)) {
+    cstr = NULL;
+
+    if (JS_IsString(src)) {
+        cstr = JS_ToCStringLen(cx, &bytes.length, src);
+        if (cstr == NULL) {
+            return NULL;
+        }
+
+        bytes.start = (u_char *) cstr;
+
+    } else {
         val = JS_GetTypedArrayBuffer(cx, src, NULL, NULL, NULL);
         if (JS_IsException(val)) {
             JS_ThrowTypeError(cx, "\"%s\" must be a string or Buffer",
@@ -3084,21 +3095,21 @@ qjs_fs_path(JSContext *cx, char storage[NJS_MAX_PATH + 1], JSValue src,
         }
 
         JS_FreeValue(cx, val);
-    }
 
-    if (qjs_to_bytes(cx, &bytes, src) != 0) {
-        return NULL;
+        if (JS_IsException(qjs_typed_array_data(cx, src, &bytes))) {
+            return NULL;
+        }
     }
 
     if (bytes.length > NJS_MAX_PATH - 1) {
-        qjs_bytes_free(cx, &bytes);
+        JS_FreeCString(cx, cstr);
         JS_ThrowRangeError(cx, "\"%s\" is too long >= %d", prop_name,
-                                  NJS_MAX_PATH);
+                           NJS_MAX_PATH);
         return NULL;
     }
 
     if (memchr(bytes.start, '\0', bytes.length) != 0) {
-        qjs_bytes_free(cx, &bytes);
+        JS_FreeCString(cx, cstr);
         JS_ThrowTypeError(cx, "\"%s\" must be a Buffer without null bytes",
                           prop_name);
         return NULL;
@@ -3107,7 +3118,7 @@ qjs_fs_path(JSContext *cx, char storage[NJS_MAX_PATH + 1], JSValue src,
     p = njs_cpymem(storage, bytes.start, bytes.length);
     *p++ = '\0';
 
-    qjs_bytes_free(cx, &bytes);
+    JS_FreeCString(cx, cstr);
 
     return storage;
 }

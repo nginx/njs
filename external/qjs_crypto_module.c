@@ -166,7 +166,6 @@ qjs_hash_prototype_update(JSContext *cx, JSValueConst this_val, int argc,
 {
     njs_str_t                    str, content;
     qjs_hmac_t                   *hctx;
-    qjs_bytes_t                  bytes;
     qjs_digest_t                 *dgst;
     const qjs_buffer_encoding_t  *enc;
 
@@ -261,19 +260,15 @@ qjs_hash_prototype_update(JSContext *cx, JSValueConst this_val, int argc,
             JS_FreeCString(cx, (const char *) str.start);
         }
 
-    } else if (qjs_is_typed_array(cx, argv[0])) {
-        if (qjs_to_bytes(cx, &bytes, argv[0]) != 0) {
-            return JS_EXCEPTION;
-        }
-
+    } else if (!JS_IsException(qjs_typed_array_data(cx, argv[0], &str))) {
         if (!hmac) {
-            if (EVP_DigestUpdate(dgst->ctx, bytes.start, bytes.length) <= 0) {
+            if (EVP_DigestUpdate(dgst->ctx, str.start, str.length) <= 0) {
                 qjs_throw_error(cx, "EVP_DigestUpdate() failed");
                 return JS_EXCEPTION;
             }
 
         } else {
-            if (HMAC_Update(hctx->ctx, bytes.start, bytes.length) <= 0) {
+            if (HMAC_Update(hctx->ctx, str.start, str.length) <= 0) {
                 qjs_throw_error(cx, "HMAC_Update() failed");
                 return JS_EXCEPTION;
             }
@@ -407,7 +402,6 @@ qjs_crypto_create_hmac(JSContext *cx, JSValueConst this_val, int argc,
     JSValue       obj;
     njs_str_t     key;
     qjs_hmac_t    *hmac;
-    qjs_bytes_t   bytes;
     const EVP_MD  *md;
 
     md = qjs_crypto_algorithm(cx, argv[0]);
@@ -422,15 +416,7 @@ qjs_crypto_create_hmac(JSContext *cx, JSValueConst this_val, int argc,
             return JS_EXCEPTION;
         }
 
-    } else if (qjs_is_typed_array(cx, argv[1])) {
-        if (qjs_to_bytes(cx, &bytes, argv[1]) != 0) {
-            return JS_EXCEPTION;
-        }
-
-        key.start = bytes.start;
-        key.length = bytes.length;
-
-    } else {
+    } else if (JS_IsException(qjs_typed_array_data(cx, argv[1], &key))) {
         return JS_ThrowTypeError(cx,
                                  "key is not a string or Buffer-like object");
     }

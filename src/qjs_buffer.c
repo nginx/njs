@@ -2683,9 +2683,9 @@ qjs_buffer_copy(JSContext *ctx, u_char *start, size_t size)
 JSValue
 qjs_buffer_chb_copy(JSContext *ctx, njs_chb_t *chain)
 {
-    ssize_t      size;
-    JSValue      ret;
-    qjs_bytes_t  bytes;
+    ssize_t    size;
+    JSValue    ret, buffer;
+    njs_str_t  dst;
 
     size = njs_chb_size(chain);
     if (njs_slow_path(size < 0)) {
@@ -2693,17 +2693,20 @@ qjs_buffer_chb_copy(JSContext *ctx, njs_chb_t *chain)
         return JS_EXCEPTION;
     }
 
-    ret = qjs_buffer_alloc(ctx, size);
+    buffer = qjs_buffer_alloc(ctx, size);
+    if (JS_IsException(buffer)) {
+        return buffer;
+    }
+
+    ret = qjs_typed_array_data(ctx, buffer, &dst);
     if (JS_IsException(ret)) {
+        JS_FreeValue(ctx, buffer);
         return ret;
     }
 
-    (void) qjs_to_bytes(ctx, &bytes, ret);
+    njs_chb_join_to(chain, dst.start);
 
-    njs_chb_join_to(chain, bytes.start);
-    qjs_bytes_free(ctx, &bytes);
-
-    return ret;
+    return buffer;
 }
 
 

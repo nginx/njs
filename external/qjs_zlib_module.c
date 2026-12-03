@@ -69,15 +69,16 @@ static JSValue
 qjs_zlib_ext_deflate(JSContext *ctx, JSValueConst this_val, int argc,
     JSValueConst *argv, int raw)
 {
-    int          rc, level, mem_level, strategy, window_bits;
-    u_char       *dictionary_copy;
-    size_t       chunk_size, dictionary_length;
-    uint64_t     chunk_size_value;
-    JSValue      ret, options;
-    z_stream     stream;
-    njs_chb_t    chain;
-    njs_bool_t   initialized;
-    qjs_bytes_t  bytes, dictionary;
+    int         rc, level, mem_level, strategy, window_bits;
+    u_char      *dictionary_copy;
+    size_t      chunk_size, dictionary_length;
+    uint64_t    chunk_size_value;
+    JSValue     ret, options;
+    z_stream    stream;
+    njs_chb_t   chain;
+    njs_str_t   bytes, dictionary;
+    njs_bool_t  initialized;
+    const char  *cstr;
 
     chunk_size = NJS_ZLIB_CHUNK_SIZE;
     mem_level = 8;
@@ -86,11 +87,10 @@ qjs_zlib_ext_deflate(JSContext *ctx, JSValueConst this_val, int argc,
     window_bits = raw ? -MAX_WBITS : MAX_WBITS;
 
     NJS_CHB_CTX_INIT(&chain, ctx);
-    dictionary.start = NULL;
-    dictionary.length = 0;
     dictionary_copy = NULL;
     dictionary_length = 0;
     initialized = 0;
+    cstr = NULL;
 
     options = argv[1];
 
@@ -212,31 +212,51 @@ qjs_zlib_ext_deflate(JSContext *ctx, JSValueConst this_val, int argc,
         }
 
         if (!JS_IsUndefined(ret)) {
-            rc = qjs_to_bytes(ctx, &dictionary, ret);
-            if (rc != 0) {
+            if (JS_IsString(ret)) {
+                cstr = JS_ToCStringLen(ctx, &dictionary.length, ret);
+                if (cstr == NULL) {
+                    JS_FreeValue(ctx, ret);
+                    return JS_EXCEPTION;
+                }
+
+                dictionary.start = (u_char *) cstr;
+
+            } else if (JS_IsException(qjs_typed_array_data(ctx, ret,
+                                                           &dictionary)))
+            {
                 JS_FreeValue(ctx, ret);
-                return JS_EXCEPTION;
+                return JS_ThrowTypeError(ctx, "dictionary is not a string "
+                                         "or Buffer-like object");
             }
 
             dictionary_copy = js_malloc(ctx, dictionary.length);
             if (dictionary_copy == NULL && dictionary.length != 0) {
-                qjs_bytes_free(ctx, &dictionary);
+                JS_FreeCString(ctx, cstr);
                 JS_FreeValue(ctx, ret);
                 return JS_EXCEPTION;
             }
 
             memcpy(dictionary_copy, dictionary.start, dictionary.length);
             dictionary_length = dictionary.length;
-            qjs_bytes_free(ctx, &dictionary);
+            JS_FreeCString(ctx, cstr);
             JS_FreeValue(ctx, ret);
-            dictionary.start = NULL;
+            cstr = NULL;
         }
     }
 
-    rc = qjs_to_bytes(ctx, &bytes, argv[0]);
-    if (rc != 0) {
+    if (JS_IsString(argv[0])) {
+        cstr = JS_ToCStringLen(ctx, &bytes.length, argv[0]);
+        if (cstr == NULL) {
+            js_free(ctx, dictionary_copy);
+            return JS_EXCEPTION;
+        }
+
+        bytes.start = (u_char *) cstr;
+
+    } else if (JS_IsException(qjs_typed_array_data(ctx, argv[0], &bytes))) {
         js_free(ctx, dictionary_copy);
-        return JS_EXCEPTION;
+        return JS_ThrowTypeError(ctx, "data is not a string "
+                                 "or Buffer-like object");
     }
 
     stream.next_in = bytes.start;
@@ -285,7 +305,7 @@ qjs_zlib_ext_deflate(JSContext *ctx, JSValueConst this_val, int argc,
 
     deflateEnd(&stream);
 
-    qjs_bytes_free(ctx, &bytes);
+    JS_FreeCString(ctx, cstr);
 
     js_free(ctx, dictionary_copy);
 
@@ -297,7 +317,7 @@ qjs_zlib_ext_deflate(JSContext *ctx, JSValueConst this_val, int argc,
 
 fail:
 
-    qjs_bytes_free(ctx, &bytes);
+    JS_FreeCString(ctx, cstr);
 
     js_free(ctx, dictionary_copy);
 
@@ -317,25 +337,25 @@ static JSValue
 qjs_zlib_ext_inflate(JSContext *ctx, JSValueConst this_val, int argc,
     JSValueConst *argv, int raw)
 {
-    int          rc, window_bits;
-    u_char       *dictionary_copy;
-    size_t       chunk_size, dictionary_length;
-    uint64_t     chunk_size_value;
-    JSValue      ret, options;
-    z_stream     stream;
-    njs_chb_t    chain;
-    njs_bool_t   initialized;
-    qjs_bytes_t  bytes, dictionary;
+    int         rc, window_bits;
+    u_char      *dictionary_copy;
+    size_t      chunk_size, dictionary_length;
+    uint64_t    chunk_size_value;
+    JSValue     ret, options;
+    z_stream    stream;
+    njs_chb_t   chain;
+    njs_str_t   bytes, dictionary;
+    njs_bool_t  initialized;
+    const char  *cstr;
 
     chunk_size = NJS_ZLIB_CHUNK_SIZE;
     window_bits = raw ? -MAX_WBITS : MAX_WBITS;
 
     NJS_CHB_CTX_INIT(&chain, ctx);
-    dictionary.start = NULL;
-    dictionary.length = 0;
     dictionary_copy = NULL;
     dictionary_length = 0;
     initialized = 0;
+    cstr = NULL;
 
     options = argv[1];
 
@@ -394,31 +414,51 @@ qjs_zlib_ext_inflate(JSContext *ctx, JSValueConst this_val, int argc,
         }
 
         if (!JS_IsUndefined(ret)) {
-            rc = qjs_to_bytes(ctx, &dictionary, ret);
-            if (rc != 0) {
+            if (JS_IsString(ret)) {
+                cstr = JS_ToCStringLen(ctx, &dictionary.length, ret);
+                if (cstr == NULL) {
+                    JS_FreeValue(ctx, ret);
+                    return JS_EXCEPTION;
+                }
+
+                dictionary.start = (u_char *) cstr;
+
+            } else if (JS_IsException(qjs_typed_array_data(ctx, ret,
+                                                           &dictionary)))
+            {
                 JS_FreeValue(ctx, ret);
-                return JS_EXCEPTION;
+                return JS_ThrowTypeError(ctx, "dictionary is not a string "
+                                         "or Buffer-like object");
             }
 
             dictionary_copy = js_malloc(ctx, dictionary.length);
             if (dictionary_copy == NULL && dictionary.length != 0) {
-                qjs_bytes_free(ctx, &dictionary);
+                JS_FreeCString(ctx, cstr);
                 JS_FreeValue(ctx, ret);
                 return JS_EXCEPTION;
             }
 
             memcpy(dictionary_copy, dictionary.start, dictionary.length);
             dictionary_length = dictionary.length;
-            qjs_bytes_free(ctx, &dictionary);
+            JS_FreeCString(ctx, cstr);
             JS_FreeValue(ctx, ret);
-            dictionary.start = NULL;
+            cstr = NULL;
         }
     }
 
-    rc = qjs_to_bytes(ctx, &bytes, argv[0]);
-    if (rc != 0) {
+    if (JS_IsString(argv[0])) {
+        cstr = JS_ToCStringLen(ctx, &bytes.length, argv[0]);
+        if (cstr == NULL) {
+            js_free(ctx, dictionary_copy);
+            return JS_EXCEPTION;
+        }
+
+        bytes.start = (u_char *) cstr;
+
+    } else if (JS_IsException(qjs_typed_array_data(ctx, argv[0], &bytes))) {
         js_free(ctx, dictionary_copy);
-        return JS_EXCEPTION;
+        return JS_ThrowTypeError(ctx, "data is not a string "
+                                 "or Buffer-like object");
     }
 
     stream.next_in = bytes.start;
@@ -488,7 +528,7 @@ qjs_zlib_ext_inflate(JSContext *ctx, JSValueConst this_val, int argc,
         goto fail;
     }
 
-    qjs_bytes_free(ctx, &bytes);
+    JS_FreeCString(ctx, cstr);
 
     js_free(ctx, dictionary_copy);
 
@@ -500,13 +540,9 @@ qjs_zlib_ext_inflate(JSContext *ctx, JSValueConst this_val, int argc,
 
 fail:
 
-    qjs_bytes_free(ctx, &bytes);
+    JS_FreeCString(ctx, cstr);
 
     js_free(ctx, dictionary_copy);
-
-    if (dictionary.start != NULL) {
-        qjs_bytes_free(ctx, &dictionary);
-    }
 
     if (initialized) {
         inflateEnd(&stream);
