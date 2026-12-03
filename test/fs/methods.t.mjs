@@ -1247,6 +1247,9 @@ async function options_test(params) {
         if (params.mkdir) {
             fs.mkdirSync(fn, params.options);
 
+        } else if (params.read) {
+            fs.readFileSync(fn, params.options);
+
         } else {
             fs.writeFileSync(fn, "ABC", params.options);
         }
@@ -1284,6 +1287,7 @@ let options_tsuite = {
         { options: { mode: "700" }, mode: 0o700, mkdir: true },
         { options: "0o700", mkdir: true, error: TypeError },
         { options: { flag: "w" } },
+        { options: { flag: "a+" }, read: true },
         { options: { flag: null } },
         { options: { mode: -1 }, error: RangeError },
         { options: { mode: 1.5 }, error: RangeError },
