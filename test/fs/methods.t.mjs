@@ -21,6 +21,10 @@ function p(args, default_opts) {
     return params;
 }
 
+function has_njs() {
+    return (typeof njs != 'undefined' && njs.engine == 'njs');
+}
+
 function has_quickjs() {
     return (typeof njs != 'undefined' && njs.engine == 'QuickJS');
 }
@@ -1289,6 +1293,8 @@ let options_tsuite = {
         { options: { mode: { valueOf: () => 0o640 } }, error: TypeError },
         { options: { flag: { toString: () => "w" } }, error: TypeError },
         { options: { flag: true }, error: TypeError },
+        { options: { get flag() { throw new RangeError("boom"); } },
+          error: RangeError, skip: () => has_njs() },
     ],
 };
 
