@@ -29,6 +29,7 @@ let deflateSync_tsuite = {
         { value: 'WAKA', expected: 'C3f0dgQA' },
         { value: 'αβγ', expected: 'O7fx3KZzmwE=' },
         { value: new Uint8Array([0x57, 0x41, 0x4b, 0x41]), expected: 'C3f0dgQA' },
+        { value: new ArrayBuffer(4), expected: 'Y2BgYAAA' },
         { value: Buffer.from([0x57, 0x41, 0x4b, 0x41]), expected: 'C3f0dgQA' },
         { value: 'WAKA', options: {level: zlib.constants.Z_NO_COMPRESSION}, expected: 'AQQA+/9XQUtB' },
         { value: 'αβγ', options: {level: zlib.constants.Z_NO_COMPRESSION}, expected: 'AQYA+f/Osc6yzrM=' },
@@ -50,6 +51,8 @@ let deflateSync_tsuite = {
         { value: 'WAKA', options: {strategy: 10}, exception: 'RangeError: unknown strategy: 10' },
         { value: 'WAKA', options: {memLevel: 10}, exception: 'RangeError: memLevel must be in the range 1..9' },
         { value: 'WAKA', options: {windowBits: 99}, exception: 'RangeError: windowBits must be in the range -15..-9' },
+        { value: { toString() { return 'αβγ'; } }, exception: 'TypeError',
+          skip: () => (typeof njs != 'undefined' && njs.engine == 'njs') },
 ]};
 
 let inflateSync_tsuite = {

@@ -220,17 +220,29 @@ qjs_xml_parse(JSContext *cx, JSValueConst this_val, int argc,
     JSValueConst *argv)
 {
     JSValue        ret;
-    qjs_bytes_t    data;
+    njs_str_t      data;
+    const char     *cstr;
     xmlParserCtxt  *ctx;
     qjs_xml_doc_t  *tree;
 
-    if (qjs_to_bytes(cx, &data, argv[0]) < 0) {
-        return JS_EXCEPTION;
+    cstr = NULL;
+
+    if (JS_IsString(argv[0])) {
+        cstr = JS_ToCStringLen(cx, &data.length, argv[0]);
+        if (cstr == NULL) {
+            return JS_EXCEPTION;
+        }
+
+        data.start = (u_char *) cstr;
+
+    } else if (JS_IsException(qjs_typed_array_data(cx, argv[0], &data))) {
+        return JS_ThrowTypeError(cx, "data is not a string "
+                                 "or Buffer-like object");
     }
 
     tree = js_mallocz(cx, sizeof(qjs_xml_doc_t));
     if (tree == NULL) {
-        qjs_bytes_free(cx, &data);
+        JS_FreeCString(cx, cstr);
         JS_ThrowOutOfMemory(cx);
         return JS_EXCEPTION;
     }
@@ -239,7 +251,7 @@ qjs_xml_parse(JSContext *cx, JSValueConst this_val, int argc,
 
     ctx = xmlNewParserCtxt();
     if (ctx == NULL) {
-        qjs_bytes_free(cx, &data);
+        JS_FreeCString(cx, cstr);
         qjs_throw_error(cx, "xmlNewParserCtxt() failed");
         qjs_xml_doc_free(JS_GetRuntime(cx), tree);
         return JS_EXCEPTION;
@@ -248,7 +260,7 @@ qjs_xml_parse(JSContext *cx, JSValueConst this_val, int argc,
     tree->doc = xmlCtxtReadMemory(ctx, (char *) data.start, data.length,
                                    NULL, NULL, XML_PARSE_NOWARNING
                                                | XML_PARSE_NOERROR);
-    qjs_bytes_free(cx, &data);
+    JS_FreeCString(cx, cstr);
     if (tree->doc == NULL) {
         qjs_xml_error(cx, ctx, "failed to parse XML");
         xmlFreeParserCtxt(ctx);

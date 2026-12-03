@@ -111,12 +111,6 @@ size_t qjs_hex_decode_length(JSContext *ctx, const njs_str_t *src);
 JSValue qjs_process_object(JSContext *ctx, int argc, const char **argv);
 JSValue qjs_vm_query_string_parse(JSContext *cx, u_char *start, u_char *end);
 
-typedef struct {
-    int                         tag;
-    size_t                      length;
-    u_char                      *start;
-} qjs_bytes_t;
-
 
 njs_inline int
 qjs_to_length(JSContext *ctx, JSValueConst value, uint64_t *length)
@@ -141,21 +135,6 @@ qjs_to_length(JSContext *ctx, JSValueConst value, uint64_t *length)
 }
 
 
-njs_inline int
-qjs_is_typed_array(JSContext *cx, JSValue val)
-{
-    JS_BOOL  exception;
-
-    val = JS_GetTypedArrayBuffer(cx, val, NULL, NULL, NULL);
-    exception = JS_IsException(val);
-    JS_FreeValue(cx, val);
-
-    return !exception;
-}
-
-
-int qjs_to_bytes(JSContext *ctx, qjs_bytes_t *data, JSValueConst value);
-void qjs_bytes_free(JSContext *ctx, qjs_bytes_t *data);
 JSValue qjs_typed_array_data(JSContext *ctx, JSValueConst value,
     njs_str_t *data);
 
