@@ -1317,23 +1317,26 @@ qjs_bytes_free(JSContext *ctx, qjs_bytes_t *bytes)
 JSValue
 qjs_typed_array_data(JSContext *ctx, JSValueConst value, njs_str_t *data)
 {
-    size_t   byte_offset, byte_length;
+    size_t   byte_offset, byte_length, bytes_per_element;
     JSValue  ab;
 
     /* GCC complains about uninitialized variables. */
 
     byte_offset = 0;
     byte_length = 0;
+    bytes_per_element = 1;
 
     /* TODO: DataView. */
 
     ab = JS_GetTypedArrayBuffer(ctx, value, &byte_offset, &byte_length,
-                                   NULL);
+                                &bytes_per_element);
     if (JS_IsException(ab)) {
         data->start = JS_GetArrayBuffer(ctx, &data->length, value);
         if (data->start == NULL) {
             return JS_EXCEPTION;
         }
+
+        JS_FreeValue(ctx, JS_GetException(ctx));
 
         return JS_UNDEFINED;
     }
@@ -1344,6 +1347,10 @@ qjs_typed_array_data(JSContext *ctx, JSValueConst value, njs_str_t *data)
 
     if (data->start == NULL) {
         return JS_EXCEPTION;
+    }
+
+    if (byte_length > data->length - byte_offset) {
+        byte_length = (data->length - byte_offset) & ~(bytes_per_element - 1);
     }
 
     data->start += byte_offset;

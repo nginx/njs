@@ -95,11 +95,28 @@ let fromObjectLarge_tsuite = {
 };
 
 
+function shrunkTypedArray(TypedArray, size, offset, values, newSize) {
+    if (typeof ArrayBuffer.prototype.resize != 'function') {
+        return new TypedArray(0);
+    }
+
+    let rab = new ArrayBuffer(size, { maxByteLength: size * 2 });
+    let view = new TypedArray(rab, offset);
+
+    view.set(values);
+    rab.resize(newSize);
+
+    return view;
+}
+
+
 let byteLength_tsuite = {
     name: "Buffer.byteLength() tests",
     skip: () => (!has_buffer()),
     T: async (params) => {
-        let r = Buffer.byteLength(params.value, params.encoding);
+        let value = (typeof params.value == 'function') ? params.value()
+                                                         : params.value;
+        let r = Buffer.byteLength(value, params.encoding);
 
         if (r !== params.expected) {
             throw Error(`unexpected output "${r}" != "${params.expected}"`);
@@ -122,6 +139,14 @@ let byteLength_tsuite = {
         { value: Buffer.from('αβγ'), expected: 6 },
         { value: Buffer.alloc(3).buffer, expected: 3 },
         { value: Buffer.from(new Uint8Array([0x60, 0x61, 0x62, 0x63]).buffer, 1), expected: 3 },
+        { value: () => shrunkTypedArray(Uint8Array, 8, 1,
+                                        [0x61, 0x62, 0x63, 0x64, 0x65], 4),
+          expected: 3,
+          skip: () => typeof ArrayBuffer.prototype.resize != 'function' },
+        { value: () => shrunkTypedArray(Uint16Array, 8, 2,
+                                        [0x61, 0x62, 0x63], 5),
+          expected: 2,
+          skip: () => typeof ArrayBuffer.prototype.resize != 'function' },
     ],
 };
 
@@ -154,6 +179,10 @@ let concat_tsuite = {
           expected: 'abcdef' },
         { buffers: [ Buffer.from(''), Buffer.from('abc'), Buffer.from('def') ],
           length: 4, expected: 'abcd' },
+        { buffers: [ shrunkTypedArray(Uint8Array, 8, 1,
+                                      [0x61, 0x62, 0x63, 0x64, 0x65], 4) ],
+          expected: 'abc',
+          skip: () => typeof ArrayBuffer.prototype.resize != 'function' },
     ],
 };
 
@@ -540,6 +569,14 @@ let from_tsuite = {
         { args: [typedArrayWithOffset(Float64Array,
                                       [1000.01, 1001.01], [234.001, 123.11])],
           fmt: "hex", expected: 'ea7b' },
+        { args: [shrunkTypedArray(Uint8Array, 8, 1,
+                                  [0x61, 0x62, 0x63, 0x64, 0x65], 4)],
+          expected: 'abc',
+          skip: () => typeof ArrayBuffer.prototype.resize != 'function' },
+        { args: [shrunkTypedArray(Uint16Array, 8, 2,
+                                  [0x61, 0x62, 0x63], 5)],
+          expected: 'a',
+          skip: () => typeof ArrayBuffer.prototype.resize != 'function' },
 
         { args: [(new Uint8Array(2)).buffer, -1],
           exception: 'RangeError: invalid index' },
