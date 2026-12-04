@@ -508,6 +508,7 @@ function typedArrayWithOffset(TypedArray, prefix, values) {
 let from_tsuite = {
     name: "Buffer.from() tests",
     skip: () => (!has_buffer()),
+    prepare_args: (args, opts) => Object.assign({}, opts, args),
     T: async (params) => {
         let buf = Buffer.from.apply(null, params.args);
 
@@ -614,11 +615,21 @@ let from_tsuite = {
           exception: 'TypeError: first argument is not a string or Buffer-like object' },
         { args: [{type: undefined}],
           exception: 'TypeError: first argument is not a string or Buffer-like object' },
+        { args: [{type: 3}],
+          exception: 'TypeError: first argument is not a string or Buffer-like object' },
         { args: [{type: 'Buffer'}],
           exception: 'TypeError: first argument is not a string or Buffer-like object' },
         { args: [{type: 'Buffer', data: null}],
           exception: 'TypeError: first argument is not a string or Buffer-like object' },
         { args: [{type: 'Buffer', data: {}}],
+          exception: 'TypeError: first argument is not a string or Buffer-like object' },
+        { args: [{type: 'Buffer', data: {type: 'Buffer', data: [1, 2, 3]}}],
+          exception: 'TypeError: first argument is not a string or Buffer-like object' },
+        { args: [(function() { var x = {type: 'Buffer'}; x.data = x; return x; })()],
+          exception: 'TypeError: first argument is not a string or Buffer-like object' },
+        { args: [(function() { var a = {}, b = {}; a.valueOf = () => b; b.valueOf = () => a; return a; })()],
+          exception: 'TypeError: first argument is not a string or Buffer-like object' },
+        { args: [{valueOf: {}}],
           exception: 'TypeError: first argument is not a string or Buffer-like object' },
 
         { args: ['', 'utf-128'], exception: 'TypeError: "utf-128" encoding is not supported' },
