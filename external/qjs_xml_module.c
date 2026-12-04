@@ -259,7 +259,8 @@ qjs_xml_parse(JSContext *cx, JSValueConst this_val, int argc,
 
     tree->doc = xmlCtxtReadMemory(ctx, (char *) data.start, data.length,
                                    NULL, NULL, XML_PARSE_NOWARNING
-                                               | XML_PARSE_NOERROR);
+                                               | XML_PARSE_NOERROR
+                                               | XML_PARSE_NONET);
     JS_FreeCString(cx, cstr);
     if (tree->doc == NULL) {
         qjs_xml_error(cx, ctx, "failed to parse XML");
