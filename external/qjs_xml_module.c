@@ -334,7 +334,9 @@ qjs_xml_canonicalization(JSContext *cx, JSValueConst this_val, int argc,
             return JS_EXCEPTION;
         }
 
-        nset = qjs_xml_nset_create(cx, doc, node, XML_NSET_TREE_NO_COMMENTS);
+        nset = qjs_xml_nset_create(cx, doc, node,
+                                   comments ? XML_NSET_TREE
+                                            : XML_NSET_TREE_NO_COMMENTS);
         if (nset == NULL) {
             return JS_ThrowOutOfMemory(cx);
         }
