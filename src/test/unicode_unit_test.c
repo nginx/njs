@@ -207,6 +207,61 @@ utf8_unit_test(njs_uint_t start)
 
 
 static njs_int_t
+utf8_copy_unit_test(void)
+{
+    u_char        *dst, buf[8];
+    njs_uint_t    i;
+    const u_char  *p;
+
+    static const struct {
+        njs_str_t  src;
+        size_t     len;
+        njs_str_t  expected;
+    } tests[] = {
+        { njs_str("ab"), 2, njs_str("a") },
+        { njs_str("\xC2\xA9"), 2, njs_str("\xC2\xA9") },
+        { njs_str("\xE2\x82\xAC"), 3, njs_str("\xE2\x82\xAC") },
+        { njs_str("\xF0\x9F\x98\x80"), 4, njs_str("\xF0\x9F\x98\x80") },
+
+        /* A character ends at the next leading byte. */
+        { njs_str("\xC2\xA9\xC2\xA9"), 4, njs_str("\xC2\xA9") },
+
+        /* A run of continuation bytes is not a single character. */
+        { njs_str("\xC2\x80\x80\x80\x80\x80"), 6,
+          njs_str("\xC2\x80\x80\x80") },
+        { njs_str("\x80\x80\x80\x80\x80"), 5, njs_str("\x80\x80\x80\x80") },
+
+        /* A truncated character must not be read past the end. */
+        { njs_str("\xC2\x80"), 1, njs_str("\xC2") },
+        { njs_str("\xF0\x9F\x98\x80"), 2, njs_str("\xF0\x9F") },
+    };
+
+    njs_printf("utf8 copy test started\n");
+
+    for (i = 0; i < njs_nitems(tests); i++) {
+        p = tests[i].src.start;
+
+        dst = njs_utf8_copy(buf, &p, p + tests[i].len);
+
+        if ((size_t) (dst - buf) != tests[i].expected.length
+            || (size_t) (p - tests[i].src.start) != tests[i].expected.length
+            || memcmp(buf, tests[i].expected.start,
+                      tests[i].expected.length) != 0)
+        {
+            njs_printf("njs_utf8_copy() failed for test %ui: "
+                       "%uz bytes copied, %uz expected\n",
+                       i, (size_t) (dst - buf), tests[i].expected.length);
+
+            return NJS_ERROR;
+        }
+    }
+
+    njs_printf("utf8 copy test passed\n");
+    return NJS_OK;
+}
+
+
+static njs_int_t
 utf16_unit_test()
 {
     int8_t                length, length_to;
@@ -355,6 +410,11 @@ main(int argc, char **argv)
     }
 
     ret = utf8_unit_test(start);
+    if (ret != NJS_OK) {
+        return ret;
+    }
+
+    ret = utf8_copy_unit_test();
     if (ret != NJS_OK) {
         return ret;
     }
