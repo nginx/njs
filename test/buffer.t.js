@@ -154,6 +154,7 @@ let byteLength_tsuite = {
 let concat_tsuite = {
     name: "Buffer.concat() tests",
     skip: () => (!has_buffer()),
+    prepare_args: (args) => args,
     T: async (params) => {
         let r;
 
@@ -183,6 +184,8 @@ let concat_tsuite = {
                                       [0x61, 0x62, 0x63, 0x64, 0x65], 4) ],
           expected: 'abc',
           skip: () => typeof ArrayBuffer.prototype.resize != 'function' },
+        { buffers: Object.defineProperty([], 0, { get: () => Buffer.from('abc') }),
+          expected: 'abc' },
     ],
 };
 
