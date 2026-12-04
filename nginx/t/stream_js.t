@@ -336,6 +336,8 @@ $t->write_file('test.js', <<EOF);
     function preread_data(s) {
         var target = { mark: 'z' };
 
+        try { s.on('downstream', 1); } catch (e) {}
+
         s.on('upload', function (data, flags) {
             if (data.indexOf('z') != -1) {
                 s.off('upload');
@@ -346,6 +348,8 @@ $t->write_file('test.js', <<EOF);
                 }
             }
         });
+
+        try { s.on('downstream', function () {}); } catch (e) {}
     }
 
     var line = '';
