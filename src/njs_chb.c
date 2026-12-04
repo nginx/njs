@@ -201,11 +201,6 @@ njs_chb_drop(njs_chb_t *chain, size_t drop)
 
     if (drop >= chain->total_size) {
         njs_chb_destroy(chain);
-
-        chain->error = NJS_CHB_ERR_NONE;
-        chain->nodes = NULL;
-        chain->last = NULL;
-        chain->total_size = 0;
         return;
     }
 
@@ -312,4 +307,9 @@ njs_chb_destroy(njs_chb_t *chain)
 
         n = next;
     }
+
+    chain->error = NJS_CHB_ERR_NONE;
+    chain->nodes = NULL;
+    chain->last = NULL;
+    chain->total_size = 0;
 }
