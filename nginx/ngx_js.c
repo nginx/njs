@@ -1631,7 +1631,10 @@ ngx_qjs_call(JSContext *cx, JSValue fn, JSValue *argv, int argc)
 
     ctx = ngx_qjs_external_ctx(cx, JS_GetContextOpaque(cx));
 
+    fn = JS_DupValue(cx, fn);
     ret = JS_Call(cx, fn, JS_UNDEFINED, argc, argv);
+    JS_FreeValue(cx, fn);
+
     if (JS_IsException(ret)) {
         ngx_qjs_log_exception(ctx->engine, ctx->log, "call exception");
 

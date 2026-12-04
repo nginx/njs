@@ -2346,13 +2346,16 @@ ngx_stream_qjs_ext_off(JSContext *cx, JSValueConst this_val, int argc,
 {
     ngx_stream_js_ctx_t           *ctx;
     ngx_stream_session_t          *s;
+    ngx_stream_qjs_session_t      *ses;
     const ngx_stream_qjs_event_t  *e;
 
-    s = ngx_stream_qjs_session(cx, this_val);
-    if (s == NULL) {
+    ses = (ngx_stream_qjs_session_t *) ngx_qjs_opaque_get(cx, this_val,
+                                               NGX_QJS_CLASS_ID_STREAM_SESSION);
+    if (ses == NULL) {
         return JS_EXCEPTION;
     }
 
+    s = ses->opaque.external;
     ctx = ngx_stream_get_module_ctx(s, ngx_stream_js_module);
 
     e = ngx_stream_qjs_event(s, cx, argv[0]);
@@ -2363,6 +2366,9 @@ ngx_stream_qjs_ext_off(JSContext *cx, JSValueConst this_val, int argc,
     if (ngx_stream_qjs_session(cx, this_val) == NULL) {
         return JS_EXCEPTION;
     }
+
+    JS_FreeValue(cx, ses->callbacks[e->id]);
+    ses->callbacks[e->id] = JS_UNDEFINED;
 
     ngx_qjs_arg(ctx->events[e->id].function) = JS_NULL;
     ctx->events[e->id].data_type = NGX_JS_UNSET;
