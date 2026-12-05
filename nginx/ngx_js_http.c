@@ -595,6 +595,7 @@ ngx_js_http_process_connect_response(ngx_js_http_t *http)
     }
 
     http->proxy.state = HTTP_STATE_PROXY_TUNNEL_READY;
+    http->response_started = 0;
 
     ngx_memzero(hp, sizeof(*hp));
 
@@ -617,6 +618,11 @@ static void
 ngx_js_http_next(ngx_js_http_t *http)
 {
     ngx_log_debug0(NGX_LOG_DEBUG_EVENT, http->log, 0, "js http next addr");
+
+    if (http->response_started) {
+        ngx_js_http_error(http, "prematurely closed connection");
+        return;
+    }
 
     if (++http->naddr >= http->naddrs) {
         ngx_js_http_error(http, "connect failed");
@@ -745,6 +751,7 @@ ngx_js_http_read_handler(ngx_event_t *rev)
 
         if (n > 0) {
             b->last += n;
+            http->response_started = 1;
 
             rc = http->process(http);
 
