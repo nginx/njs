@@ -84,6 +84,12 @@ http {
             js_content test.keepalive_head;
         }
 
+        location /keepalive_oversized {
+            js_fetch_keepalive 4;
+            js_fetch_max_response_buffer_size 4;
+            js_content test.keepalive_oversized;
+        }
+
         location /no_keepalive {
             js_fetch_keepalive 0;
             js_content test.keepalive;
@@ -177,7 +183,25 @@ $t->write_file('test.js', <<EOF);
         r.return(200, responses.toString());
     }
 
-    export default {engine, keepalive, keepalive_head, keepalive_simultaneous};
+    async function keepalive_oversized(r) {
+        const port = r.args.port || $p1;
+        let responses = [];
+
+        let resp = await ngx.fetch(`http://127.0.0.1:\${port}/oversized`)
+                             .then(resp => resp.text())
+                             .catch(err => err.message);
+        responses.push(resp.trim());
+
+        resp = await ngx.fetch(`http://127.0.0.1:\${port}/count`)
+                         .then(resp => resp.text())
+                         .catch(err => err.message);
+        responses.push(resp.trim());
+
+        r.return(200, responses.toString());
+    }
+
+    export default {engine, keepalive, keepalive_head, keepalive_oversized,
+                    keepalive_simultaneous};
 EOF
 
 $t->try_run('no js_fetch_keepalive');
@@ -185,7 +209,7 @@ $t->try_run('no js_fetch_keepalive');
 $t->run_daemon(\&http_daemon, $p2);
 $t->waitforsocket('127.0.0.1:' . $p2);
 
-$t->plan(20);
+$t->plan(21);
 
 ###############################################################################
 
@@ -252,6 +276,10 @@ $r = http_get("/keepalive?path=trailing_chunked&port=$p2");
 %seen = ();
 $seen{$_} = 1 for @connections;
 is(scalar(keys %seen), 3, 'upstream trailing chunked response data');
+
+like(http_get("/keepalive_oversized?port=$p2"),
+	qr/http content length is too large,1/,
+	'upstream oversized response is not cached');
 
 ###############################################################################
 
@@ -343,6 +371,14 @@ sub http_daemon {
 					"Connection: keep-alive" . CRLF . CRLF .
 					length($ccount) . CRLF . $ccount . CRLF .
 					"0" . CRLF . CRLF . "trailing";
+
+			} elsif ($uri eq '/oversized') {
+				print $client
+					"HTTP/1.1 200 OK" . CRLF .
+					"Content-Length: 10" . CRLF .
+					"Connection: keep-alive" . CRLF . CRLF;
+				select undef, undef, undef, 0.05;
+				print $client "0123456789";
 			}
 		}
 

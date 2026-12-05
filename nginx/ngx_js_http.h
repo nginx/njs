@@ -141,6 +141,7 @@ struct ngx_js_http_s {
     unsigned                       chunked:1;
     unsigned                       keepalive:1;
     unsigned                       response_started:1;
+    unsigned                       reusable:1;
     unsigned                       body:3;
     off_t                          content_length_n;
 
