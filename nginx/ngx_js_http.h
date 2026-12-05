@@ -151,6 +151,7 @@ struct ngx_js_http_s {
 #endif
 
     ngx_buf_t                     *buffer;
+    ngx_buf_t                     *send_buf;
     ngx_buf_t                     *chunk;
     njs_chb_t                      chain;
 

@@ -445,7 +445,7 @@ ngx_js_http_ssl_handshake(ngx_js_http_t *http)
             ngx_log_debug0(NGX_LOG_DEBUG_EVENT, http->log, 0,
                            "js http send origin request");
 
-            http->buffer = http->proxy.pending;
+            http->send_buf = http->proxy.pending;
             http->proxy.pending = NULL;
             http->proxy.state = HTTP_STATE_ORIGIN_REQUEST_SENT;
         }
@@ -641,6 +641,7 @@ ngx_js_http_next(ngx_js_http_t *http)
     }
 
     http->buffer = NULL;
+    http->send_buf = NULL;
 
     ngx_js_http_connect(http);
 }
@@ -673,7 +674,7 @@ ngx_js_http_write_handler(ngx_event_t *wev)
     }
 #endif
 
-    b = http->buffer;
+    b = http->send_buf;
 
     if (b == NULL) {
         b = ngx_js_chain_to_buf(http->pool, &http->chain);
@@ -682,7 +683,7 @@ ngx_js_http_write_handler(ngx_event_t *wev)
             return;
         }
 
-        http->buffer = b;
+        http->send_buf = b;
     }
 
     size = b->last - b->pos;
@@ -700,7 +701,7 @@ ngx_js_http_write_handler(ngx_event_t *wev)
         if (n == size) {
             wev->handler = ngx_js_http_dummy_handler;
 
-            http->buffer = NULL;
+            http->send_buf = NULL;
 
             if (wev->timer_set) {
                 ngx_del_timer(wev);
@@ -1050,7 +1051,7 @@ ngx_js_http_process_body(ngx_js_http_t *http)
     b = http->buffer;
 
     if (http->body == NGX_JS_HTTP_BODY_NONE) {
-        if (b->pos == b->last) {
+        if (b->pos == b->last && http->send_buf == NULL) {
             http->reusable = 1;
         }
 
@@ -1081,7 +1082,7 @@ ngx_js_http_process_body(ngx_js_http_t *http)
         if (rc == NGX_OK) {
             b->pos = http->http_chunk_parse.pos;
 
-            if (b->pos == b->last) {
+            if (b->pos == b->last && http->send_buf == NULL) {
                 http->reusable = 1;
             }
 
@@ -1130,7 +1131,7 @@ ngx_js_http_process_body(ngx_js_http_t *http)
             rc = (need > chsize) ? NGX_AGAIN : NGX_DONE;
 
             if (rc == NGX_DONE) {
-                if (b->pos == b->last) {
+                if (b->pos == b->last && http->send_buf == NULL) {
                     http->reusable = 1;
                 }
 

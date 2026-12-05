@@ -76,6 +76,11 @@ http {
             js_content test.body_content_length;
         }
 
+        location /early_response {
+            js_fetch_keepalive 4;
+            js_content test.early_response;
+        }
+
         location /body_special {
             js_content test.body_special;
         }
@@ -185,6 +190,19 @@ $t->write_file('test.js', <<EOF);
                                    {headers: {'Content-Length': '100'},
                                     body: "CONTENT-BODY"});
         r.return(resp.status);
+    }
+
+    async function early_response(r) {
+        try {
+            let resp = await ngx.fetch(`http://127.0.0.1:$p2/early_413`,
+                                       {method: 'POST',
+                                        body: 'X'.repeat(4 * 1024 * 1024)});
+            let resp2 = await ngx.fetch(
+                `http://127.0.0.1:$p2/content_length_same`);
+            r.return(200, `status:\${resp.status},\${resp2.status}`);
+        } catch (e) {
+            r.return(501, e.message);
+        }
     }
 
     function property(r) {
@@ -504,14 +522,14 @@ $t->write_file('test.js', <<EOF);
 
     export default {njs: test_njs, body, body_size, broken, broken_response,
                     broken_catch, body_special, chain, chunked_ok,
-                    chunked_fail, framing, header, header_iter, host_header,
-                    multi, loc, property, body_content_length,
+                    chunked_fail, early_response, framing, header, header_iter,
+                    host_header, multi, loc, property, body_content_length,
                     user_agent_header };
 EOF
 
 $t->try_run('no njs.fetch');
 
-$t->plan(58);
+$t->plan(59);
 
 $t->run_daemon(\&http_daemon, port(8082));
 $t->waitforsocket('127.0.0.1:' . port(8082));
@@ -670,6 +688,8 @@ like(http_get('/user_agent_header'),
 	'fetch default user-agent header');
 like(http_get('/user_agent_header?ua=My-User-Agent'),
 	qr/200 OK.*My-User-Agent$/s, 'fetch user-agent header');
+like(http_get('/early_response'), qr/200 OK.*status:413,200$/s,
+	'fetch early response while sending body');
 
 ###############################################################################
 
@@ -765,6 +785,14 @@ sub http_daemon {
 				"HTTP/1.1 100 Continue" . CRLF .
 				"Content-Length: 0" . CRLF .
 				CRLF;
+
+		} elsif ($uri eq '/early_413') {
+			print $client
+				"HTTP/1.1 413 Payload Too Large" . CRLF .
+				"Content-Length: 0" . CRLF .
+				"Connection: keep-alive" . CRLF .
+				CRLF;
+			select undef, undef, undef, 0.05;
 
 		} elsif ($uri eq '/content_length_conflict') {
 			print $client
