@@ -24458,6 +24458,15 @@ njs_chb_test(njs_vm_t *vm, njs_opts_t *opts, njs_stat_t *stat)
 
     njs_chb_destroy(&chain);
 
+    if (chain.nodes != NULL || chain.last != NULL || njs_chb_size(&chain) != 0)
+    {
+        ret = NJS_ERROR;
+        njs_printf("njs_chb_destroy() did not reset chain state\n");
+        goto done;
+    }
+
+    njs_chb_destroy(&chain);
+
 done:
 
     if (ret != NJS_OK) {

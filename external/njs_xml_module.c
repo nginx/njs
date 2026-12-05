@@ -470,7 +470,8 @@ njs_xml_ext_parse(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
     }
 
     doc = xmlCtxtReadMemory(ctx, (char *) data.start, data.length, NULL, NULL,
-                            XML_PARSE_NOWARNING | XML_PARSE_NOERROR);
+                            XML_PARSE_NOWARNING | XML_PARSE_NOERROR
+                            | XML_PARSE_NONET);
     if (njs_slow_path(doc == NULL)) {
         njs_xml_error(vm, ctx, "failed to parse XML");
         goto failed;
@@ -1999,7 +2000,8 @@ njs_xml_ext_canonicalization(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
         }
 
         nset = njs_xml_nset_create(vm, current->doc, current,
-                                   XML_NSET_TREE_NO_COMMENTS);
+                                   comments ? XML_NSET_TREE
+                                            : XML_NSET_TREE_NO_COMMENTS);
         if (njs_slow_path(nset == NULL)) {
             return NJS_ERROR;
         }

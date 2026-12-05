@@ -2291,6 +2291,10 @@ ngx_qjs_ext_fetch_headers_foreach(JSContext *cx, JSValueConst this_val,
 
         JS_FreeValue(cx, key);
         JS_FreeValue(cx, header);
+        if (JS_IsException(retval)) {
+            goto fail;
+        }
+
         JS_FreeValue(cx, retval);
     }
 

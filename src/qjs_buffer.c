@@ -690,6 +690,9 @@ qjs_buffer_from(JSContext *ctx, JSValueConst this_val, int argc,
             }
 
             JS_FreeValue(ctx, ret);
+
+        } else {
+            JS_FreeValue(ctx, valueOf);
         }
 
         return qjs_buffer_from_object(ctx, obj);
@@ -2077,9 +2080,11 @@ qjs_buffer_from_object(JSContext *ctx, JSValueConst obj)
     int         v;
     u_char      *p;
     uint64_t    i, len;
-    JSValue     buffer, ret;
+    JSValue     buffer, data, ret;
     njs_str_t   dst;
     const char  *str;
+
+    data = JS_UNDEFINED;
 
     ret = JS_GetPropertyStr(ctx, obj, "length");
     if (JS_IsException(ret)) {
@@ -2092,33 +2097,45 @@ qjs_buffer_from_object(JSContext *ctx, JSValueConst obj)
             return ret;
         }
 
-        if (JS_IsString(ret)) {
-            str = JS_ToCString(ctx, ret);
+        if (!JS_IsString(ret)) {
             JS_FreeValue(ctx, ret);
-            if (str != NULL) {
-                if (strcmp(str, "Buffer") != 0) {
-                    JS_FreeCString(ctx, str);
-                    goto reject;
-                }
+            goto reject;
+        }
 
-                JS_FreeCString(ctx, str);
+        str = JS_ToCString(ctx, ret);
+        JS_FreeValue(ctx, ret);
+        if (str == NULL) {
+            return JS_EXCEPTION;
+        }
 
-                ret = JS_GetPropertyStr(ctx, obj, "data");
-                if (JS_IsException(ret)) {
-                    return ret;
-                }
+        if (strcmp(str, "Buffer") != 0) {
+            JS_FreeCString(ctx, str);
+            goto reject;
+        }
 
-                if (JS_IsObject(ret)) {
-                    obj = ret;
-                    ret = qjs_buffer_from_object(ctx, obj);
-                    JS_FreeValue(ctx, obj);
-                    return ret;
-                }
-            }
+        JS_FreeCString(ctx, str);
+
+        data = JS_GetPropertyStr(ctx, obj, "data");
+        if (JS_IsException(data)) {
+            return data;
+        }
+
+        if (!JS_IsObject(data)) {
+            JS_FreeValue(ctx, data);
+            goto reject;
+        }
+
+        obj = data;
+
+        ret = JS_GetPropertyStr(ctx, obj, "length");
+        if (JS_IsException(ret)) {
+            JS_FreeValue(ctx, data);
+            return ret;
         }
     }
 
     if (!JS_IsNumber(ret)) {
+        JS_FreeValue(ctx, data);
         JS_FreeValue(ctx, ret);
 reject:
         JS_ThrowTypeError(ctx, "first argument is not a string "
@@ -2127,6 +2144,7 @@ reject:
     }
 
     if (qjs_to_length(ctx, ret, &len)) {
+        JS_FreeValue(ctx, data);
         JS_FreeValue(ctx, ret);
         return JS_EXCEPTION;
     }
@@ -2135,6 +2153,7 @@ reject:
 
     buffer = qjs_buffer_alloc(ctx, len);
     if (JS_IsException(buffer)) {
+        JS_FreeValue(ctx, data);
         return buffer;
     }
 
@@ -2161,10 +2180,13 @@ reject:
         *p++ = v;
     }
 
+    JS_FreeValue(ctx, data);
+
     return buffer;
 
 fail:
 
+    JS_FreeValue(ctx, data);
     JS_FreeValue(ctx, buffer);
 
     return JS_EXCEPTION;

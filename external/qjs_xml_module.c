@@ -259,7 +259,8 @@ qjs_xml_parse(JSContext *cx, JSValueConst this_val, int argc,
 
     tree->doc = xmlCtxtReadMemory(ctx, (char *) data.start, data.length,
                                    NULL, NULL, XML_PARSE_NOWARNING
-                                               | XML_PARSE_NOERROR);
+                                               | XML_PARSE_NOERROR
+                                               | XML_PARSE_NONET);
     JS_FreeCString(cx, cstr);
     if (tree->doc == NULL) {
         qjs_xml_error(cx, ctx, "failed to parse XML");
@@ -333,7 +334,9 @@ qjs_xml_canonicalization(JSContext *cx, JSValueConst this_val, int argc,
             return JS_EXCEPTION;
         }
 
-        nset = qjs_xml_nset_create(cx, doc, node, XML_NSET_TREE_NO_COMMENTS);
+        nset = qjs_xml_nset_create(cx, doc, node,
+                                   comments ? XML_NSET_TREE
+                                            : XML_NSET_TREE_NO_COMMENTS);
         if (nset == NULL) {
             return JS_ThrowOutOfMemory(cx);
         }
