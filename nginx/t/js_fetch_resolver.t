@@ -13,6 +13,7 @@ use strict;
 use Test::More;
 
 use IO::Select;
+use Socket qw/ CRLF SOL_SOCKET SO_LINGER /;
 
 BEGIN { use FindBin; chdir($FindBin::Bin); }
 
@@ -98,6 +99,7 @@ EOF
 
 my $p0 = port(8080);
 my $p1 = port(8081);
+my $p2 = port(8082);
 
 $t->write_file('test.js', <<EOF);
     function test_njs(r) {
@@ -106,9 +108,11 @@ $t->write_file('test.js', <<EOF);
 
     const p0 = $p0;
     const p1 = $p1;
+    const p2 = $p2;
 
     async function dns(r) {
-        var port = r.args.port == undefined || r.args.port == 'p0' ? p0 : p1;
+        var port = r.args.port == 'p1' ? p1
+                   : r.args.port == 'p2' ? p2 : p0;
         var loc = r.args.loc == undefined ? 'loc' : r.args.loc;
         var url = `http://\${r.args.domain}:\${port}/\${loc}`;
 
@@ -138,15 +142,25 @@ EOF
 
 $t->try_run('no njs.fetch');
 
-$t->plan(5);
+$t->plan(7);
 
 $t->run_daemon(\&dns_daemon, port(8981), $t);
 $t->waitforfile($t->testdir . '/' . port(8981));
+$t->run_daemon(\&reset_daemon, $p2);
+$t->waitforsocket('127.0.0.2:' . $p2);
+$t->run_daemon(\&ok_daemon, $p2);
+$t->waitforsocket('127.0.0.1:' . $p2);
 
 ###############################################################################
 
 like(http_get('/dns?domain=aaa'), qr/aaa:GET:::$/s, 'fetch dns aaa');
 like(http_get('/dns?domain=many'), qr/many:GET:::$/s, 'fetch dns many');
+like(http_get('/dns?domain=partial&port=p2&loc=partial'),
+	qr/501.*prematurely closed connection/s,
+	'fetch dns failover stops after partial status line');
+like(http_get('/dns?domain=midbody&port=p2&loc=midbody'),
+	qr/501.*prematurely closed connection/s,
+	'fetch dns failover stops after response headers');
 like(http_get('/dns?domain=unknown'), qr/"unknown" could not be resolved/s,
 	'fetch dns unknown');
 
@@ -220,6 +234,10 @@ sub reply_handler {
 	} elsif ($name eq 'many' && $type == A) {
 		push @rdata, rd_addr($ttl, '127.0.0.2');
 		push @rdata, rd_addr($ttl, '127.0.0.1');
+
+	} elsif (($name eq 'partial' || $name eq 'midbody') && $type == A) {
+		push @rdata, rd_addr($ttl, '127.0.0.2');
+		push @rdata, rd_addr($ttl, '127.0.0.1');
 	}
 
 	$len = @name;
@@ -282,6 +300,75 @@ again:
 				goto again if length $recv_data;
 			}
 		}
+	}
+}
+
+sub reset_daemon {
+	my ($port) = @_;
+
+	my $server = IO::Socket::INET->new(
+		Proto     => 'tcp',
+		LocalAddr => '127.0.0.2:' . $port,
+		Listen    => 5,
+		Reuse     => 1,
+	) or die "Can't create listening socket: $!\n";
+
+	local $SIG{PIPE} = 'IGNORE';
+
+	while (my $client = $server->accept()) {
+		$client->autoflush(1);
+
+		my $headers = '';
+		while (<$client>) {
+			$headers .= $_;
+			last if /^\x0d?\x0a?$/;
+		}
+
+		my $uri = '';
+		$uri = $1 if $headers =~ /^\S+\s+([^ ]+)\s+HTTP/i;
+
+		if ($uri eq '/partial') {
+			print $client "HTTP/1.1 200 O";
+		} else {
+			print $client
+				"HTTP/1.1 200 OK" . CRLF .
+				"Content-Length: 100" . CRLF .
+				"Connection: close" . CRLF . CRLF .
+				"part";
+		}
+
+		select undef, undef, undef, 0.02;
+		setsockopt($client, SOL_SOCKET, SO_LINGER, pack('ii', 1, 0));
+		close $client;
+	}
+}
+
+sub ok_daemon {
+	my ($port) = @_;
+
+	my $server = IO::Socket::INET->new(
+		Proto     => 'tcp',
+		LocalAddr => '127.0.0.1:' . $port,
+		Listen    => 5,
+		Reuse     => 1,
+	) or die "Can't create listening socket: $!\n";
+
+	local $SIG{PIPE} = 'IGNORE';
+
+	while (my $client = $server->accept()) {
+		$client->autoflush(1);
+
+		while (<$client>) {
+			last if /^\x0d?\x0a?$/;
+		}
+
+		print $client
+			"HTTP/1.1 200 OK" . CRLF .
+			"Content-Length: 2" . CRLF .
+			"Connection: close" . CRLF . CRLF .
+			"OK";
+
+		close $client;
 	}
 }
 
