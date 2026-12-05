@@ -198,7 +198,7 @@ foreach my $name ('example.com') {
 		. $t->read_file('intermediate.crt'));
 }
 
-$t->try_run('no js_fetch_proxy')->plan(10);
+$t->try_run('no js_fetch_proxy')->plan(12);
 
 $t->run_daemon(\&https_proxy_daemon, $p2, 1);
 $t->run_daemon(\&https_proxy_daemon, $p4, 0);
@@ -229,6 +229,11 @@ like(http_get('/https_empty_variable_proxy?domain=example.com'), qr/ORIGIN/,
 
 like(http_get('/https_via_proxy?domain=nonexistent.dest.domain'),
 	qr/connect failed/, 'https through proxy nonexistent.dest.domain');
+like(http_get('/https_via_proxy?domain=close.after.connect'),
+	qr/connect failed/, 'https through proxy close after CONNECT 200');
+like(http_get('/https_via_proxy?domain=trailing.after.connect'),
+	qr/proxy CONNECT: unexpected data/,
+	'https through proxy trailing data after CONNECT 200');
 like(http_get('/https_via_broken_proxy?domain=example.com'),
 	qr/\"nonexistent.domain\" could not be res/, 'https through broken proxy');
 
@@ -337,9 +342,26 @@ sub https_proxy_daemon {
 						: $proxy_auth eq '';
 
 					if (uc($method) eq 'CONNECT' && $auth_ok) {
-						print $sock "HTTP/1.1 200 established" . CRLF . CRLF;
-
 						my ($host, $port) = split(/:/, $target);
+
+						if ($host eq 'close.after.connect') {
+							print $sock "HTTP/1.1 200 established" . CRLF . CRLF;
+							$s->{sel}->remove($sock);
+							delete $s->{pending}->{$fd};
+							close $sock;
+							next;
+						}
+
+						if ($host eq 'trailing.after.connect') {
+							print $sock "HTTP/1.1 200 established" . CRLF . CRLF
+								. "junk";
+							$s->{sel}->remove($sock);
+							delete $s->{pending}->{$fd};
+							close $sock;
+							next;
+						}
+
+						print $sock "HTTP/1.1 200 established" . CRLF . CRLF;
 
 						my $origin = IO::Socket::INET->new(
 							PeerAddr => "127.0.0.1:$port",

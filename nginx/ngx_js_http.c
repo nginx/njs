@@ -594,6 +594,12 @@ ngx_js_http_process_connect_response(ngx_js_http_t *http)
         return NGX_ERROR;
     }
 
+    if (b->pos != b->last) {
+        ngx_js_http_error(http, "proxy CONNECT: unexpected data");
+        return NGX_ERROR;
+    }
+
+    http->buffer = NULL;
     http->proxy.state = HTTP_STATE_PROXY_TUNNEL_READY;
     http->response_started = 0;
 
@@ -608,7 +614,7 @@ ngx_js_http_process_connect_response(ngx_js_http_t *http)
                    "js http init SSL through proxy tunnel");
 
     ngx_js_http_ssl_init_connection(http);
-    return NGX_OK;
+    return NGX_DONE;
 }
 
 #endif
