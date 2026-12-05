@@ -249,7 +249,7 @@ ngx_js_http_close_peer(ngx_js_http_t *http)
     ngx_log_debug0(NGX_LOG_DEBUG_EVENT, http->log, 0,
                    "js http close peer");
 
-    if (http->keepalive) {
+    if (http->keepalive && http->reusable) {
         if (ngx_js_http_free_keepalive_connection(http) != NGX_OK) {
             ngx_js_http_close_connection(http->peer.connection);
         }
@@ -1044,8 +1044,8 @@ ngx_js_http_process_body(ngx_js_http_t *http)
     b = http->buffer;
 
     if (http->body == NGX_JS_HTTP_BODY_NONE) {
-        if (b->pos != b->last) {
-            http->keepalive = 0;
+        if (b->pos == b->last) {
+            http->reusable = 1;
         }
 
         http->ready_handler(http);
@@ -1075,8 +1075,8 @@ ngx_js_http_process_body(ngx_js_http_t *http)
         if (rc == NGX_OK) {
             b->pos = http->http_chunk_parse.pos;
 
-            if (b->pos != b->last) {
-                http->keepalive = 0;
+            if (b->pos == b->last) {
+                http->reusable = 1;
             }
 
             http->ready_handler(http);
@@ -1124,8 +1124,8 @@ ngx_js_http_process_body(ngx_js_http_t *http)
             rc = (need > chsize) ? NGX_AGAIN : NGX_DONE;
 
             if (rc == NGX_DONE) {
-                if (b->pos != b->last) {
-                    http->keepalive = 0;
+                if (b->pos == b->last) {
+                    http->reusable = 1;
                 }
 
                 http->ready_handler(http);
