@@ -317,14 +317,16 @@ ngx_js_http_connect(ngx_js_http_t *http)
 
 #if (NGX_SSL)
     if (ngx_js_http_proxy(http) && http->ssl != NULL && c->ssl == NULL) {
-        http->proxy.pending = ngx_js_chain_to_buf(http->pool, &http->chain);
         if (http->proxy.pending == NULL) {
-            ngx_js_http_error(http, "memory error");
-            return;
-        }
+            http->proxy.pending = ngx_js_chain_to_buf(http->pool, &http->chain);
+            if (http->proxy.pending == NULL) {
+                ngx_js_http_error(http, "memory error");
+                return;
+            }
 
-        njs_chb_destroy(&http->chain);
-        ngx_js_http_build_connect_request(http);
+            njs_chb_destroy(&http->chain);
+            ngx_js_http_build_connect_request(http);
+        }
 
         http->proxy.state = HTTP_STATE_PROXY_CONNECT_PENDING;
         http->process = ngx_js_http_process_connect_response;
@@ -332,6 +334,11 @@ ngx_js_http_connect(ngx_js_http_t *http)
     } else {
         if (ngx_js_http_proxy(http) && http->ssl != NULL && c->ssl != NULL) {
             http->proxy.state = HTTP_STATE_PROXY_TUNNEL_READY;
+
+            if (http->proxy.pending != NULL) {
+                http->proxy.pending->pos = http->proxy.pending->start;
+                http->send_buf = http->proxy.pending;
+            }
         }
 
         http->process = ngx_js_http_process_status_line;
@@ -445,8 +452,8 @@ ngx_js_http_ssl_handshake(ngx_js_http_t *http)
             ngx_log_debug0(NGX_LOG_DEBUG_EVENT, http->log, 0,
                            "js http send origin request");
 
+            http->proxy.pending->pos = http->proxy.pending->start;
             http->send_buf = http->proxy.pending;
-            http->proxy.pending = NULL;
             http->proxy.state = HTTP_STATE_ORIGIN_REQUEST_SENT;
         }
 
@@ -642,6 +649,7 @@ ngx_js_http_next(ngx_js_http_t *http)
 
     http->buffer = NULL;
     http->send_buf = NULL;
+    ngx_memzero(&http->http_parse, sizeof(http->http_parse));
 
     ngx_js_http_connect(http);
 }
