@@ -324,8 +324,12 @@ njs_regexp_pattern_create(njs_vm_t *vm, u_char *start, size_t length,
     }
 
     pattern = njs_mp_alloc(vm->mem_pool, sizeof(njs_regexp_pattern_t)
-                                          + text.length + 1);
+                                          + length + 1);
     if (njs_slow_path(pattern == NULL)) {
+        if (text.start != start) {
+            njs_mp_free(vm->mem_pool, text.start);
+        }
+
         njs_memory_error(vm);
         return NULL;
     }
@@ -333,10 +337,15 @@ njs_regexp_pattern_create(njs_vm_t *vm, u_char *start, size_t length,
     njs_memzero(pattern, sizeof(njs_regexp_pattern_t));
 
     p = (u_char *) pattern + sizeof(njs_regexp_pattern_t);
-    pattern->source = p;
+    pattern->source.start = p;
+    pattern->source.length = length;
 
-    p = njs_cpymem(p, text.start, text.length);
+    p = njs_cpymem(p, start, length);
     *p++ = '\0';
+
+    if (text.start == start) {
+        text = pattern->source;
+    }
 
     pattern->global = ((flags & NJS_REGEX_GLOBAL) != 0);
     pattern->ignore_case = ((flags & NJS_REGEX_IGNORE_CASE) != 0);
@@ -344,7 +353,7 @@ njs_regexp_pattern_create(njs_vm_t *vm, u_char *start, size_t length,
     pattern->sticky = ((flags & NJS_REGEX_STICKY) != 0);
 
     ret = njs_regexp_pattern_compile(vm, &pattern->regex[0],
-                                     &pattern->source[0], text.length, flags);
+                                     text.start, text.length, flags);
 
     if (njs_fast_path(ret >= 0)) {
         pattern->ncaptures = ret;
@@ -356,8 +365,8 @@ njs_regexp_pattern_create(njs_vm_t *vm, u_char *start, size_t length,
     njs_set_invalid(&vm->exception);
 
     ret = njs_regexp_pattern_compile(vm, &pattern->regex[1],
-                                  &pattern->source[0], text.length,
-                                  flags | NJS_REGEX_UTF8);
+                                     text.start, text.length,
+                                     flags | NJS_REGEX_UTF8);
     if (njs_fast_path(ret >= 0)) {
 
         if (njs_slow_path(njs_regex_is_valid(&pattern->regex[0])
@@ -381,6 +390,11 @@ njs_regexp_pattern_create(njs_vm_t *vm, u_char *start, size_t length,
 
     } else {
         goto fail;
+    }
+
+    if (text.start != pattern->source.start) {
+        njs_mp_free(vm->mem_pool, text.start);
+        text = pattern->source;
     }
 
     pattern->ngroups = njs_regex_named_capture(regex, NULL, 0, NULL);
@@ -418,6 +432,10 @@ njs_regexp_pattern_create(njs_vm_t *vm, u_char *start, size_t length,
     return pattern;
 
 fail:
+
+    if (text.start != pattern->source.start) {
+        njs_mp_free(vm->mem_pool, text.start);
+    }
 
     njs_mp_free(vm->mem_pool, pattern);
     return NULL;
@@ -674,7 +692,6 @@ static njs_int_t
 njs_regexp_prototype_source(njs_vm_t *vm, njs_value_t *args,
     njs_uint_t nargs, njs_index_t unused, njs_value_t *retval)
 {
-    njs_str_t             src;
     njs_value_t           *this;
     njs_regexp_pattern_t  *pattern;
 
@@ -696,10 +713,7 @@ njs_regexp_prototype_source(njs_vm_t *vm, njs_value_t *args,
 
     pattern = njs_regexp_pattern(this);
 
-    src.start = pattern->source;
-    src.length = njs_strlen(pattern->source);
-
-    return njs_string_decode_utf8(vm, retval, &src);
+    return njs_string_decode_utf8(vm, retval, &pattern->source);
 }
 
 
@@ -773,8 +787,7 @@ njs_regexp_to_string(njs_vm_t *vm, njs_value_t *retval,
 
     pattern = njs_regexp_pattern(value);
 
-    s.start = pattern->source;
-    s.length = njs_strlen(pattern->source);
+    s = pattern->source;
 
     length = njs_decode_utf8_length(&s, &size);
 

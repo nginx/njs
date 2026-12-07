@@ -146,7 +146,7 @@ njs_regex_escape(njs_mp_t *mp, njs_str_t *text)
                    + anychars * (njs_length("\\s\\S") - njs_length("^"))
                    + nomatches * (njs_length("?!"));
 
-    text->start = njs_mp_alloc(mp, text->length);
+    text->start = njs_mp_alloc(mp, text->length + 1);
     if (njs_slow_path(text->start == NULL)) {
         return NJS_ERROR;
     }
@@ -193,6 +193,8 @@ njs_regex_escape(njs_mp_t *mp, njs_str_t *text)
 
         *dst++ = *p;
     }
+
+    *dst = '\0';
 
     njs_assert(dst == text->start + text->length);
 
@@ -257,7 +259,7 @@ njs_regex_escape(njs_mp_t *mp, njs_str_t *text)
 
     text->length = text->length + brackets + zeros * njs_length("\\u0000");
 
-    text->start = njs_mp_alloc(mp, text->length);
+    text->start = njs_mp_alloc(mp, text->length + 1);
     if (njs_slow_path(text->start == NULL)) {
         return NJS_ERROR;
     }
@@ -302,6 +304,8 @@ njs_regex_escape(njs_mp_t *mp, njs_str_t *text)
     }
 
 done:
+
+    *dst = '\0';
 
     text->length = dst - text->start;
 
