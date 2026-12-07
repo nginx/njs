@@ -13142,6 +13142,71 @@ static njs_unit_test_t  njs_test[] =
     { njs_str("/[[^]abc]/.test('^abc]')"),
       njs_str("true") },
 
+    { njs_str("/\\C/.test('C')"),
+      njs_str("true") },
+
+    { njs_str("/\\C/.source"),
+      njs_str("\\C") },
+
+    { njs_str("/a\\Cb/.test('aCb')"),
+      njs_str("true") },
+
+    { njs_str("/\\\\C/.test('\\\\C')"),
+      njs_str("true") },
+
+    { njs_str("/[\\C]/.test('C')"),
+      njs_str("true") },
+
+    { njs_str("/[\\]\\C]/.test('C')"),
+      njs_str("true") },
+
+    { njs_str("'\\u00e9'.match(/\\C/)"),
+      njs_str("null") },
+
+    { njs_str("'\\u00e9C\\u00e9'.match(/\\C/g)"),
+      njs_str("C") },
+
+    { njs_str("'\\ufffd'.match(/(\\C?\\1?){4}\\ufffd./)"),
+      njs_str("null") },
+
+    { njs_str("RegExp('\\\\Q[\\\\E(\\\\C?\\\\1?){4}\\\\ufffd.')"),
+      njs_str("SyntaxError: "
+              njs_pcre_var("pcre_compile2(\"Q[E(C?\\1?){4}\\ufffd.\") failed: missing terminating ] for character class at \"\"",
+                           "pcre_compile(\"Q[E(C?\\1?){4}\\ufffd.\") failed: missing terminating ] for character class")) },
+
+    { njs_str("/\\A\\Q\\E\\K\\Z\\z/.test('AQEKZz')"),
+      njs_str("true") },
+
+    { njs_str("/\\R\\X\\H\\h\\V\\N/.test('RXHhVN')"),
+      njs_str("true") },
+
+    { njs_str("/\\a\\e\\g\\o\\p\\P/.test('aegopP')"),
+      njs_str("true") },
+
+    { njs_str("/[\\B\\a\\e\\h\\p]/.test('B') && /[\\B\\a\\e\\h\\p]/.test('p')"),
+      njs_str("true") },
+
+    { njs_str("!/\\v/.test('\\n') && /\\v/.test('\\x0b')"),
+      njs_str("true") },
+
+    { njs_str("/[\\c0][\\c_]/.test('\\x10\\x1f') && /\\c0/.test('\\\\c0')"),
+      njs_str("true") },
+
+    { njs_str("/\\c/.test('\\\\c') && /[\\c]]/.test('\\\\]') && /[\\c]]/.test('c]')"),
+      njs_str("true") },
+
+    { njs_str("/\\k/.test('k') && /[\\k]/.test('k') && /(?<a>x)\\k<a>/.test('xx')"),
+      njs_str("true") },
+
+    { njs_str("/[[:alpha:]]/.test('a]') && !/[[:alpha:]]/.test('b')"),
+      njs_str("true") },
+
+    { njs_str("/[:alpha:]/.test(':') && /[.a.]/.test('.') && /[=a=]/.test('=')"),
+      njs_str("true") },
+
+    { njs_str("/^a{,2}$/.test('a{,2}') && !/^a{,2}$/.test('aa')"),
+      njs_str("true") },
+
     { njs_str("/[]/.test('[]')"),
       njs_str("false") },
 
@@ -13179,6 +13244,24 @@ static njs_unit_test_t  njs_test[] =
 
     { njs_str("/\\?+/"),
       njs_str("/\\?+/") },
+
+    { njs_str("/\\\\?+/"),
+      njs_str("SyntaxError: Invalid regular expression \"\\\\?+\" nothing to repeat") },
+
+    { njs_str("/a{1,2}+/"),
+      njs_str("SyntaxError: Invalid regular expression \"a{1,2}+\" nothing to repeat") },
+
+    { njs_str("/a{x}+/.test('a{x}}')"),
+      njs_str("true") },
+
+    { njs_str("RegExp('(*FAIL)')"),
+      njs_str("SyntaxError: Invalid regular expression \"(*FAIL)\" nothing to repeat") },
+
+    { njs_str("RegExp('(?#comment)a')"),
+      njs_str("SyntaxError: Invalid regular expression \"(?#comment)a\"") },
+
+    { njs_str("RegExp('(?x)a b')"),
+      njs_str("SyntaxError: Invalid regular expression \"(?x)a b\"") },
 
     { njs_str("var r = new RegExp(); r"),
       njs_str("/(?:)/") },

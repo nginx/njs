@@ -19,6 +19,7 @@ static void *njs_regexp_malloc(size_t size, void *memory_data);
 static void njs_regexp_free(void *p, void *memory_data);
 static njs_int_t njs_regexp_prototype_source(njs_vm_t *vm, njs_value_t *args,
     njs_uint_t nargs, njs_index_t unused, njs_value_t *retval);
+static njs_int_t njs_regexp_pattern_validate(njs_vm_t *vm, njs_str_t *text);
 static int njs_regexp_pattern_compile(njs_vm_t *vm, njs_regex_t *regex,
     u_char *source, size_t len, njs_regex_flags_t flags);
 static u_char *njs_regexp_compile_trace_handler(njs_trace_t *trace,
@@ -269,10 +270,9 @@ njs_regexp_pattern_create(njs_vm_t *vm, u_char *start, size_t length,
     njs_regex_flags_t flags)
 {
     int                   ret;
-    u_char                *p, *end;
+    u_char                *p;
     size_t                size;
     njs_str_t             text;
-    njs_bool_t            in;
     njs_uint_t            n;
     njs_regex_t           *regex;
     njs_regexp_group_t    *group;
@@ -281,40 +281,9 @@ njs_regexp_pattern_create(njs_vm_t *vm, u_char *start, size_t length,
     text.start = start;
     text.length = length;
 
-    in = 0;
-    end = start + length;
-
-    for (p = start; p < end; p++) {
-
-        switch (*p) {
-        case '[':
-            in = 1;
-            break;
-
-        case ']':
-            in = 0;
-            break;
-
-        case '\\':
-            p++;
-            break;
-
-        case '+':
-            if (njs_slow_path(!in
-                              && (p - 1 > start)
-                              && (p[-1] == '+'|| p[-1] == '*' || p[-1] == '?'))
-                              && (p - 2 >= start && p[-2] != '\\'))
-            {
-                /**
-                 * PCRE possessive quantifiers `++`, `*+`, `?+`
-                 * are not allowed in JavaScript. Whereas `[++]` or `\?+` are
-                 * allowed.
-                 */
-                goto nothing_to_repeat;
-            }
-
-            break;
-        }
+    ret = njs_regexp_pattern_validate(vm, &text);
+    if (njs_slow_path(ret != NJS_OK)) {
+        return NULL;
     }
 
     ret = njs_regex_escape(vm->mem_pool, &text);
@@ -439,12 +408,143 @@ fail:
 
     njs_mp_free(vm->mem_pool, pattern);
     return NULL;
+}
+
+
+static njs_int_t
+njs_regexp_pattern_validate(njs_vm_t *vm, njs_str_t *text)
+{
+    u_char      *p, *q, *end;
+    njs_bool_t  in, quant;
+
+    in = 0;
+    quant = 0;
+    end = text->start + text->length;
+
+    for (p = text->start; p < end; p++) {
+
+        if (in) {
+            switch (*p) {
+            case '\\':
+                if (p + 1 < end) {
+                    p++;
+                }
+
+                break;
+
+            case ']':
+                in = 0;
+                break;
+            }
+
+            continue;
+        }
+
+        switch (*p) {
+        case '[':
+            quant = 0;
+
+            /* "[]" and "[^]" are complete character classes in JS. */
+            if (p + 1 < end && p[1] == ']') {
+                p += 1;
+
+            } else if (p + 2 < end && p[1] == '^' && p[2] == ']') {
+                p += 2;
+
+            } else {
+                in = 1;
+            }
+
+            break;
+
+        case '\\':
+            if (p + 1 < end) {
+                p++;
+            }
+
+            quant = 0;
+            break;
+
+        case '(':
+            quant = 0;
+
+            /* Reject PCRE verbs such as "(*FAIL)" or "(*UTF)". */
+            if (p + 1 < end && p[1] == '*') {
+                goto nothing_to_repeat;
+            }
+
+            /* Allow only JS groups: (?:, (?=, (?!, (?<=, (?<!, (?<name>. */
+            if (p + 2 < end && p[1] == '?') {
+                if (p[2] == ':' || p[2] == '=' || p[2] == '!') {
+                    p += 2;
+                    break;
+                }
+
+                if (p[2] == '<') {
+                    p += (p + 3 < end && (p[3] == '=' || p[3] == '!')) ? 3 : 2;
+                    break;
+                }
+
+                njs_syntax_error(vm, "Invalid regular expression \"%V\"", text);
+                return NJS_ERROR;
+            }
+
+            break;
+
+        case '{':
+            q = p + 1;
+
+            /* Recognize "{m}", "{m,}", "{m,n}" quantifiers; "{x}" is literal. */
+            if (q < end && (*q >= '0' && *q <= '9')) {
+                do {
+                    q++;
+                } while (q < end && (*q >= '0' && *q <= '9'));
+
+                if (q < end && *q == ',') {
+                    q++;
+
+                    while (q < end && (*q >= '0' && *q <= '9')) {
+                        q++;
+                    }
+                }
+
+                if (q < end && *q == '}') {
+                    p = q;
+                    quant = 1;
+                    break;
+                }
+            }
+
+            quant = 0;
+            break;
+
+        case '*':
+        case '?':
+            quant = 1;
+            break;
+
+        case '+':
+            /* Reject PCRE possessive quantifiers: "++", "*+", "?+", "{m,n}+". */
+            if (njs_slow_path(quant)) {
+                goto nothing_to_repeat;
+            }
+
+            quant = 1;
+            break;
+
+        default:
+            quant = 0;
+            break;
+        }
+    }
+
+    return NJS_OK;
 
 nothing_to_repeat:
 
     njs_syntax_error(vm, "Invalid regular expression \"%V\" nothing to repeat",
-                     &text);
-    return NULL;
+                     text);
+    return NJS_ERROR;
 }
 
 

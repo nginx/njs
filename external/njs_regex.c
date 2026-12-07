@@ -90,228 +90,222 @@ njs_regex_compile_ctx_create(njs_regex_generic_ctx_t *ctx)
 
 
 
+njs_inline njs_bool_t
+njs_regex_is_identity_escape(u_char c, njs_bool_t in_class, u_char next)
+{
+    if (c >= 'A' && c <= 'Z') {
+        switch (c) {
+        case 'B':
+            return in_class;
+
+        case 'D':
+        case 'S':
+        case 'W':
+            return 0;
+
+        default:
+            return 1;
+        }
+    }
+
+    if (c >= 'a' && c <= 'z') {
+        switch (c) {
+        case 'k':
+            return in_class || next != '<';
+
+        case 'b':
+        case 'c':
+        case 'd':
+        case 'f':
+        case 'n':
+        case 'r':
+        case 's':
+        case 't':
+        case 'u':
+        case 'v':
+        case 'w':
+        case 'x':
+            return 0;
+
+        default:
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
+
 njs_int_t
 njs_regex_escape(njs_mp_t *mp, njs_str_t *text)
 {
-#ifdef NJS_HAVE_PCRE2
-    size_t  anychars, nomatches;
-    u_char  *p, *dst, *start, *end;
-
-    /*
-     * 1) [^] is a valid regexp expression in JavaScript, but PCRE2
-     * rejects it as invalid, replacing it with equivalent PCRE2 [\s\S]
-     * expression.
-     * 2) [] is a valid regexp expression in JavaScript, but PCRE2
-     * rejects it as invalid, replacing it with equivalent PCRE2 (?!)
-     * expression which matches nothing.
-     */
-
-    start = text->start;
-    end = text->start + text->length;
-
-    anychars = 0;
-    nomatches = 0;
-
-    for (p = start; p < end; p++) {
-        switch (*p) {
-        case '\\':
-            p += 1;
-
-            break;
-
-        case '[':
-            if (p + 1 < end && p[1] == ']') {
-                p += 1;
-                nomatches += 1;
-
-            } else if (p + 2 < end && p[1] == '^' && p[2] == ']') {
-                p += 2;
-                anychars += 1;
-
-            } else {
-                while (p < end && *p != ']') {
-                    p += 1;
-                }
-            }
-
-            break;
-        }
-    }
-
-    if (!anychars && !nomatches) {
-        return NJS_OK;
-    }
-
-    text->length = text->length
-                   + anychars * (njs_length("\\s\\S") - njs_length("^"))
-                   + nomatches * (njs_length("?!"));
-
-    text->start = njs_mp_alloc(mp, text->length + 1);
-    if (njs_slow_path(text->start == NULL)) {
-        return NJS_ERROR;
-    }
-
-    dst = text->start;
-
-    for (p = start; p < end; p++) {
-
-        switch (*p) {
-        case '\\':
-            *dst++ = *p;
-            if (p + 1 < end) {
-                p += 1;
-                *dst++ = *p;
-            }
-
-            continue;
-
-        case '[':
-            if (p + 1 < end && p[1] == ']') {
-                p += 1;
-                dst = njs_cpymem(dst, "(?!)", 4);
-                continue;
-
-            } else if (p + 2 < end && p[1] == '^' && p[2] == ']') {
-                p += 2;
-                dst = njs_cpymem(dst, "[\\s\\S]", 6);
-                continue;
-
-            } else {
-                *dst++ = *p++; /* Copy '['. */
-
-                while (p < end && *p != ']') {
-                    *dst++ = *p++;
-                }
-
-                if (p < end) {
-                    *dst++ = *p; /* Copy ']'. */
-                }
-
-                continue;
-            }
-        }
-
-        *dst++ = *p;
-    }
-
-    *dst = '\0';
-
-    njs_assert(dst == text->start + text->length);
-
-    return NJS_OK;
-
-#else
-
-    /*
-     * 1) PCRE with PCRE_JAVASCRIPT_COMPAT flag rejects regexps with
-     * lone closing square brackets as invalid.  Whereas according
-     * to ES6: 11.8.5 it is a valid regexp expression.
-     *
-     * 2) escaping zero byte characters as "\u0000".
-     *
-     * Escaping it here as a workaround.
-     */
-
-    size_t      brackets, zeros;
-    u_char      *p, *dst, *start, *end;
+    u_char      c, next, *p, *last, *start, *end, buf[3];
+    njs_chb_t   chain;
+    njs_int_t   ret;
     njs_bool_t  in;
 
+    /*
+     * Translate valid JavaScript RegExp constructs that PCRE/PCRE2
+     * either rejects or interprets differently.
+     */
+
     start = text->start;
     end = text->start + text->length;
 
     in = 0;
-    zeros = 0;
-    brackets = 0;
+    last = start;
+
+    NJS_CHB_MP_INIT(&chain, mp);
 
     for (p = start; p < end; p++) {
-
         switch (*p) {
+        case '\0':
+            /* Raw NUL truncates pattern strings in PCRE: '\0' -> "\x00". */
+            njs_chb_append(&chain, last, p - last);
+            njs_chb_append_literal(&chain, "\\x00");
+            last = p + 1;
+            break;
+
         case '[':
-            in = 1;
+            if (!in) {
+                if (p + 1 < end && p[1] == ']') {
+#ifdef NJS_HAVE_PCRE2
+                    /* Empty class "[]" matches nothing: "[]" -> "(?!)". */
+                    njs_chb_append(&chain, last, p - last);
+                    njs_chb_append_literal(&chain, "(?!)");
+                    last = p + 2;
+#endif
+                    p += 1;
+                    break;
+
+                } else if (p + 2 < end && p[1] == '^' && p[2] == ']') {
+#ifdef NJS_HAVE_PCRE2
+                    /* "[^]" matches any char including LF: "[^]" -> "[\s\S]". */
+                    njs_chb_append(&chain, last, p - last);
+                    njs_chb_append_literal(&chain, "[\\s\\S]");
+                    last = p + 3;
+#endif
+                    p += 2;
+                    break;
+                }
+
+                in = 1;
+            }
+
+            if (p + 1 < end
+                && (p[1] == ':' || p[1] == '=' || p[1] == '.'))
+            {
+                /* Disable PCRE POSIX classes ([:...:], [=...=], [....]). */
+                njs_chb_append(&chain, last, p + 1 - last);
+                njs_chb_append_literal(&chain, "\\");
+                last = p + 1;
+            }
+
             break;
 
         case ']':
-            if (!in) {
-                brackets++;
+            if (in) {
+                in = 0;
+
+            } else {
+#ifndef NJS_HAVE_PCRE2
+                /* PCRE_JAVASCRIPT_COMPAT rejects lone ']': ']' -> "\]". */
+                njs_chb_append(&chain, last, p - last);
+                njs_chb_append_literal(&chain, "\\]");
+                last = p + 1;
+#endif
             }
 
-            in = 0;
+            break;
+
+        case '{':
+            if (!in && p + 1 < end && p[1] == ',') {
+                /* PCRE2 >= 10.43 treats "{,n}" as "{0,n}", JS as literal. */
+                njs_chb_append(&chain, last, p - last);
+                njs_chb_append_literal(&chain, "\\{");
+                last = p + 1;
+            }
+
             break;
 
         case '\\':
-            p++;
-
-            if (p == end || *p != '\0') {
+            if (p + 1 == end) {
                 break;
             }
 
-            /* Fall through. */
+            c = p[1];
+            next = (p + 2 < end) ? p[2] : '\0';
 
-        case '\0':
-            zeros++;
+            if (c == '\0') {
+                /* Escaped NUL "\\\0" -> "\x00". */
+                njs_chb_append(&chain, last, p - last);
+                njs_chb_append_literal(&chain, "\\x00");
+                p += 1;
+                last = p + 1;
+
+            } else if (c == 'v') {
+                /* PCRE "\v" matches all vertical whitespace: "\v" -> "\x0b". */
+                njs_chb_append(&chain, last, p - last);
+                njs_chb_append_literal(&chain, "\\x0b");
+                p += 1;
+                last = p + 1;
+
+            } else if (c == 'c') {
+                if ((next >= 'A' && next <= 'Z')
+                    || (next >= 'a' && next <= 'z')
+                    || (in && next == '_'))
+                {
+                    p += 2;
+
+                } else if (in && (next >= '0' && next <= '9')) {
+                    /* Annex B ClassControlLetter "\c0".."\c9" -> "\cP".."\cY". */
+                    njs_chb_append(&chain, last, p - last);
+                    buf[0] = '\\';
+                    buf[1] = 'c';
+                    buf[2] = next + 0x20;
+                    njs_chb_append(&chain, buf, 3);
+                    p += 2;
+                    last = p + 1;
+
+                } else {
+                    /* Annex B invalid "\c" is literal "\\c". */
+                    njs_chb_append(&chain, last, p - last);
+                    njs_chb_append_literal(&chain, "\\\\c");
+                    p += 1;
+                    last = p + 1;
+                }
+
+            } else if (njs_regex_is_identity_escape(c, in, next)) {
+                /* Strip '\' from JS identity escapes (\C, \Q, \E, \K, ...). */
+                njs_chb_append(&chain, last, p - last);
+                p += 1;
+                last = p;
+
+            } else {
+                p += 1;
+            }
+
             break;
         }
     }
 
-    if (!brackets && !zeros) {
+    if (last == start) {
         return NJS_OK;
     }
 
-    text->length = text->length + brackets + zeros * njs_length("\\u0000");
+    njs_chb_append(&chain, last, end - last);
+    njs_chb_append0(&chain, "\0", 1);
 
-    text->start = njs_mp_alloc(mp, text->length + 1);
-    if (njs_slow_path(text->start == NULL)) {
+    ret = njs_chb_join(&chain, text);
+    njs_chb_destroy(&chain);
+
+    if (njs_slow_path(ret != NJS_OK)) {
         return NJS_ERROR;
     }
 
-    in = 0;
-    dst = text->start;
-
-    for (p = start; p < end; p++) {
-
-        switch (*p) {
-        case '[':
-            in = 1;
-            break;
-
-        case ']':
-            if (!in) {
-                *dst++ = '\\';
-            }
-
-            in = 0;
-            break;
-
-        case '\\':
-            *dst++ = *p++;
-
-            if (p == end) {
-                goto done;
-            }
-
-            if (*p != '\0') {
-                break;
-            }
-
-            /* Fall through. */
-
-        case '\0':
-            dst = njs_cpymem(dst, "\\u0000", 6);
-            continue;
-        }
-
-        *dst++ = *p;
-    }
-
-done:
-
-    *dst = '\0';
-
-    text->length = dst - text->start;
+    text->length--;
 
     return NJS_OK;
-
-#endif
 }
 
 
@@ -328,6 +322,10 @@ njs_regex_compile(njs_regex_t *regex, u_char *source, size_t len,
     u_char      errstr[128];
 
     options = PCRE2_ALT_BSUX | PCRE2_MATCH_UNSET_BACKREF;
+
+#ifdef PCRE2_NEVER_BACKSLASH_C
+    options |= PCRE2_NEVER_BACKSLASH_C;
+#endif
 
     if ((flags & NJS_REGEX_IGNORE_CASE)) {
          options |= PCRE2_CASELESS;

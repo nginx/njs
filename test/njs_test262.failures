@@ -18,7 +18,6 @@ annexB/language/comments/single-line-html-close-unicode-separators.js	strict
 annexB/language/comments/single-line-html-close.js	strict
 annexB/language/comments/single-line-html-open.js	strict
 annexB/language/expressions/template-literal/legacy-octal-escape-sequence-strict.js	strict
-annexB/language/literals/regexp/class-escape.js	strict
 annexB/language/literals/regexp/identity-escape.js	strict
 annexB/language/literals/regexp/legacy-octal-escape.js	strict
 annexB/language/literals/regexp/non-empty-class-ranges-no-dash.js	strict
