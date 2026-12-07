@@ -20,8 +20,7 @@ typedef struct njs_regexp_group_s  njs_regexp_group_t;
 struct njs_regexp_pattern_s {
     njs_regex_t           regex[2];
 
-    /* A zero-terminated C string. */
-    u_char                *source;
+    njs_str_t             source;
 
     uint16_t              ncaptures;
     uint16_t              ngroups;

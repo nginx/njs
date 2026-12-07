@@ -10607,34 +10607,32 @@ static njs_unit_test_t  njs_test[] =
     { njs_str("/\\s*;\\s*/"),
       njs_str("/\\s*;\\s*/") },
 
-#ifndef NJS_HAVE_PCRE2
     { njs_str("/]/"),
-      njs_str("/\\]/") },
+      njs_str("/]/") },
 
     { njs_str("RegExp(']')"),
-      njs_str("/\\]/") },
+      njs_str("/]/") },
 
     { njs_str("RegExp('[\\\\\\\\]]')"),
-      njs_str("/[\\\\]\\]/") },
+      njs_str("/[\\\\]]/") },
 
     { njs_str("/[\\\\]]/"),
-      njs_str("/[\\\\]\\]/") },
+      njs_str("/[\\\\]]/") },
 
     { njs_str("/\\]/"),
       njs_str("/\\]/") },
 
     { njs_str("RegExp('\\]')"),
-      njs_str("/\\]/") },
+      njs_str("/]/") },
 
     { njs_str("/ab]cd/"),
-      njs_str("/ab\\]cd/") },
+      njs_str("/ab]cd/") },
 
     { njs_str("/ab]/"),
-      njs_str("/ab\\]/") },
+      njs_str("/ab]/") },
 
     { njs_str("/]cd/"),
-      njs_str("/\\]cd/") },
-#endif
+      njs_str("/]cd/") },
 
     { njs_str("RegExp('[][a')"),
       njs_str("SyntaxError: "
@@ -10652,7 +10650,7 @@ static njs_unit_test_t  njs_test[] =
                            "pcre_compile(\"[\\\") failed: \\ at end of pattern")) },
 
     { njs_str("RegExp('[][a]')"),
-      njs_str(njs_pcre_var("/(?!)[a]/", "/[][a]/")) },
+      njs_str("/[][a]/") },
 
     { njs_str("RegExp('\\\\0').source[1]"),
       njs_str("0") },
@@ -22734,16 +22732,14 @@ static njs_unit_test_t  njs_regexp_optional_tests[] =
     { njs_str("RegExp('\x00').test('\0')"),
       njs_str("true") },
 
-#ifndef NJS_HAVE_PCRE2
     { njs_str("RegExp('\x00\\\\x00').source"),
-      njs_str("\\u0000\\x00") },
+      njs_str("\0\\x00") },
 
     { njs_str("/\\\0/"),
-      njs_str("/\\\\u0000/") },
+      njs_str("/\\\0/") },
 
     { njs_str("RegExp('\\\\\\0').source"),
-      njs_str("\\\\u0000") },
-#endif
+      njs_str("\\\0") },
 
     { njs_str("RegExp('[\0]').test('\0')"),
       njs_str("true") },
