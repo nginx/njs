@@ -13144,6 +13144,21 @@ static njs_unit_test_t  njs_test[] =
     { njs_str("/[[^]abc]/.test('^abc]')"),
       njs_str("true") },
 
+    { njs_str("/\\C/.test('C')"),
+      njs_str("true") },
+
+    { njs_str("/a\\Cb/.test('aCb')"),
+      njs_str("true") },
+
+    { njs_str("/\\\\C/.test('\\\\C')"),
+      njs_str("true") },
+
+    { njs_str("'\\u00e9'.match(/\\C/)"),
+      njs_str("null") },
+
+    { njs_str("'\\ufffd'.match(/(\\C?\\1?){4}\\ufffd./)"),
+      njs_str("null") },
+
     { njs_str("/[]/.test('[]')"),
       njs_str("false") },
 

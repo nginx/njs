@@ -94,7 +94,7 @@ njs_int_t
 njs_regex_escape(njs_mp_t *mp, njs_str_t *text)
 {
 #ifdef NJS_HAVE_PCRE2
-    size_t  anychars, nomatches;
+    size_t  anychars, nomatches, backslash_cs;
     u_char  *p, *dst, *start, *end;
 
     /*
@@ -104,6 +104,10 @@ njs_regex_escape(njs_mp_t *mp, njs_str_t *text)
      * 2) [] is a valid regexp expression in JavaScript, but PCRE2
      * rejects it as invalid, replacing it with equivalent PCRE2 (?!)
      * expression which matches nothing.
+     * 3) \C is an identity escape matching "C" in JavaScript, but in
+     * PCRE2 it matches a single code unit, which in UTF mode can leave
+     * the match position inside a multibyte character and lead to
+     * reads past the end of the subject.  Replacing it with "C".
      */
 
     start = text->start;
@@ -111,11 +115,16 @@ njs_regex_escape(njs_mp_t *mp, njs_str_t *text)
 
     anychars = 0;
     nomatches = 0;
+    backslash_cs = 0;
 
     for (p = start; p < end; p++) {
         switch (*p) {
         case '\\':
             p += 1;
+
+            if (p < end && *p == 'C') {
+                backslash_cs += 1;
+            }
 
             break;
 
@@ -138,13 +147,14 @@ njs_regex_escape(njs_mp_t *mp, njs_str_t *text)
         }
     }
 
-    if (!anychars && !nomatches) {
+    if (!anychars && !nomatches && !backslash_cs) {
         return NJS_OK;
     }
 
     text->length = text->length
                    + anychars * (njs_length("\\s\\S") - njs_length("^"))
-                   + nomatches * (njs_length("?!"));
+                   + nomatches * (njs_length("?!"))
+                   - backslash_cs;
 
     text->start = njs_mp_alloc(mp, text->length);
     if (njs_slow_path(text->start == NULL)) {
@@ -157,6 +167,12 @@ njs_regex_escape(njs_mp_t *mp, njs_str_t *text)
 
         switch (*p) {
         case '\\':
+            if (p + 1 < end && p[1] == 'C') {
+                p += 1;
+                *dst++ = 'C';
+                continue;
+            }
+
             *dst++ = *p;
             if (p + 1 < end) {
                 p += 1;
@@ -207,10 +223,13 @@ njs_regex_escape(njs_mp_t *mp, njs_str_t *text)
      *
      * 2) escaping zero byte characters as "\u0000".
      *
+     * 3) \C is an identity escape matching "C" in JavaScript, but in
+     * PCRE it matches a single code unit.  Replacing it with "C".
+     *
      * Escaping it here as a workaround.
      */
 
-    size_t      brackets, zeros;
+    size_t      brackets, zeros, backslash_cs;
     u_char      *p, *dst, *start, *end;
     njs_bool_t  in;
 
@@ -220,6 +239,7 @@ njs_regex_escape(njs_mp_t *mp, njs_str_t *text)
     in = 0;
     zeros = 0;
     brackets = 0;
+    backslash_cs = 0;
 
     for (p = start; p < end; p++) {
 
@@ -239,6 +259,11 @@ njs_regex_escape(njs_mp_t *mp, njs_str_t *text)
         case '\\':
             p++;
 
+            if (!in && p < end && *p == 'C') {
+                backslash_cs++;
+                break;
+            }
+
             if (p == end || *p != '\0') {
                 break;
             }
@@ -251,11 +276,12 @@ njs_regex_escape(njs_mp_t *mp, njs_str_t *text)
         }
     }
 
-    if (!brackets && !zeros) {
+    if (!brackets && !zeros && !backslash_cs) {
         return NJS_OK;
     }
 
-    text->length = text->length + brackets + zeros * njs_length("\\u0000");
+    text->length = text->length + brackets + zeros * njs_length("\\u0000")
+                   - backslash_cs;
 
     text->start = njs_mp_alloc(mp, text->length);
     if (njs_slow_path(text->start == NULL)) {
@@ -281,6 +307,12 @@ njs_regex_escape(njs_mp_t *mp, njs_str_t *text)
             break;
 
         case '\\':
+            if (!in && p + 1 < end && p[1] == 'C') {
+                p++;
+                *dst++ = 'C';
+                continue;
+            }
+
             *dst++ = *p++;
 
             if (p == end) {
