@@ -302,7 +302,6 @@ sub https_proxy_daemon {
 				}
 
 				syswrite($client, $buf);
-				$s->{conn}->{$cfd}{server_sent} = 1;
 				next;
 			}
 
@@ -316,9 +315,7 @@ sub https_proxy_daemon {
 					next;
 				}
 
-				if ($s->{conn}->{$fd}{drop_on_request}
-					&& $s->{conn}->{$fd}{server_sent})
-				{
+				if ($s->{conn}->{$fd}{drop_on_request}) {
 					_cleanup($s, $sock, $origin);
 					next;
 				}
