@@ -8874,7 +8874,7 @@ njs_parser_escape_string_calc_length(njs_parser_t *parser,
 
                 src++;
                 hex_length = 0;
-                hex_end = (end - src > 7) ? src + 7 : end;
+                hex_end = end;
 
                 goto hex;
 
@@ -8940,11 +8940,15 @@ njs_parser_escape_string_calc_length(njs_parser_t *parser,
             }
 
         } else {
-            if (src == ptr || (src - ptr) > 6) {
+            if (src == ptr) {
                 goto invalid;
             }
 
             if (src == end || *src++ != '}') {
+                goto invalid;
+            }
+
+            if (cp > NJS_UNICODE_MAX_CODEPOINT) {
                 goto invalid;
             }
         }
