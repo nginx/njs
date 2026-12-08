@@ -4788,11 +4788,26 @@ ngx_js_create_conf(ngx_conf_t *cf, size_t size)
     conf->fetch_proxy_url = NGX_CONF_UNSET_PTR;
     conf->eval_proxy_url = NGX_CONF_UNSET_PTR;
 
+#if (NGX_SSL)
+    conf->ssl_conf_commands = NGX_CONF_UNSET_PTR;
+#endif
+
     return conf;
 }
 
 
 #if (NGX_SSL)
+
+char *
+ngx_js_ssl_conf_command_check(ngx_conf_t *cf, void *post, void *data)
+{
+#ifndef SSL_CONF_FLAG_FILE
+    return "is not supported on this platform";
+#else
+    return NGX_CONF_OK;
+#endif
+}
+
 
 static ngx_int_t
 ngx_js_merge_ssl(ngx_conf_t *cf, ngx_js_loc_conf_t *conf,
@@ -4804,7 +4819,8 @@ ngx_js_merge_ssl(ngx_conf_t *cf, ngx_js_loc_conf_t *conf,
         && conf->ssl_ciphers.data == NULL
         && conf->ssl_verify == NGX_CONF_UNSET
         && conf->ssl_verify_depth == NGX_CONF_UNSET
-        && conf->ssl_trusted_certificate.data == NULL)
+        && conf->ssl_trusted_certificate.data == NULL
+        && conf->ssl_conf_commands == NGX_CONF_UNSET_PTR)
     {
         if (prev->ssl) {
             conf->ssl = prev->ssl;
@@ -4870,6 +4886,10 @@ ngx_js_set_ssl(ngx_conf_t *cf, ngx_js_loc_conf_t *conf)
                                     conf->ssl_verify_depth)
         != NGX_OK)
     {
+        return NGX_CONF_ERROR;
+    }
+
+    if (ngx_ssl_conf_commands(cf, ssl, conf->ssl_conf_commands) != NGX_OK) {
         return NGX_CONF_ERROR;
     }
 
@@ -4939,6 +4959,9 @@ ngx_js_merge_conf(ngx_conf_t *cf, void *parent, void *child,
 
     ngx_conf_merge_str_value(conf->ssl_trusted_certificate,
                          prev->ssl_trusted_certificate, "");
+
+    ngx_conf_merge_ptr_value(conf->ssl_conf_commands,
+                             prev->ssl_conf_commands, NULL);
 
     return ngx_js_set_ssl(cf, conf);
 #else

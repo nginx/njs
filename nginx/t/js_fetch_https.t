@@ -66,6 +66,13 @@ http {
             js_fetch_verify_depth 0;
             js_fetch_trusted_certificate myca.crt;
         }
+
+        location /https.conf_command {
+            js_content test.https;
+
+            include conf_command.conf;
+            js_fetch_trusted_certificate myca.crt;
+        }
     }
 
     server {
@@ -173,6 +180,10 @@ foreach my $name ('intermediate', 'default.example.com', '1.example.com') {
 
 $t->write_file('certserial', '1000');
 $t->write_file('certindex', '');
+$t->write_file('conf_command.conf',
+	$t->has_feature('openssl:1.1.1') && !$t->has_module('BoringSSL|AWS-LC')
+	? 'js_fetch_conf_command MaxProtocol TLSv1.2;'
+	: '');
 
 system("openssl ca -batch -config $d/myca.conf "
 	. "-keyfile $d/myca.key -cert $d/myca.crt "
@@ -193,7 +204,7 @@ foreach my $name ('default.example.com', '1.example.com') {
 
 $t->try_run('no njs.fetch');
 
-$t->plan(9);
+$t->plan(10);
 
 $t->run_daemon(\&dns_daemon, port(8981), $t);
 $t->waitforfile($t->testdir . '/' . port(8981));
@@ -216,6 +227,14 @@ skip 'no TLSv1.3 support', 1 unless $t->has_feature('openssl:1.1.1');
 
 like(http_get('/https?domain=default.example.com&verify=false&loc=proto'),
 	qr/TLSv1\.3$/s, 'fetch https default protocols');
+}
+
+SKIP: {
+skip 'no SSL_CONF_cmd support', 1 unless $t->has_feature('openssl:1.1.1')
+	&& !$t->has_module('BoringSSL|AWS-LC');
+
+like(http_get('/https.conf_command?domain=default.example.com&loc=proto'),
+	qr/TLSv1\.2$/s, 'fetch https conf_command');
 }
 like(http_get('/https.myca?domain=localhost'),
 	qr/connect failed/s, 'fetch https wrong CN certificate');

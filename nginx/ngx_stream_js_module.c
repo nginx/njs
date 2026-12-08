@@ -263,6 +263,9 @@ static ngx_conf_bitmask_t  ngx_stream_js_ssl_protocols[] = {
     { ngx_null_string, 0 }
 };
 
+static ngx_conf_post_t  ngx_stream_js_ssl_conf_command_post =
+    { ngx_js_ssl_conf_command_check };
+
 #endif
 
 static ngx_command_t  ngx_stream_js_commands[] = {
@@ -436,6 +439,13 @@ static ngx_command_t  ngx_stream_js_commands[] = {
       NGX_STREAM_SRV_CONF_OFFSET,
       offsetof(ngx_stream_js_srv_conf_t, ssl_trusted_certificate),
       NULL },
+
+    { ngx_string("js_fetch_conf_command"),
+      NGX_STREAM_MAIN_CONF|NGX_STREAM_SRV_CONF|NGX_CONF_TAKE2,
+      ngx_conf_set_keyval_slot,
+      NGX_STREAM_SRV_CONF_OFFSET,
+      offsetof(ngx_stream_js_srv_conf_t, ssl_conf_commands),
+      &ngx_stream_js_ssl_conf_command_post },
 
 #endif
 
