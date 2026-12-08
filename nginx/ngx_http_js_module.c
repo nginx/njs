@@ -577,6 +577,9 @@ static ngx_conf_bitmask_t  ngx_http_js_ssl_protocols[] = {
     { ngx_null_string, 0 }
 };
 
+static ngx_conf_post_t  ngx_http_js_ssl_conf_command_post =
+    { ngx_js_ssl_conf_command_check };
+
 #endif
 
 static ngx_command_t  ngx_http_js_commands[] = {
@@ -729,6 +732,13 @@ static ngx_command_t  ngx_http_js_commands[] = {
       NGX_HTTP_LOC_CONF_OFFSET,
       offsetof(ngx_http_js_loc_conf_t, ssl_trusted_certificate),
       NULL },
+
+    { ngx_string("js_fetch_conf_command"),
+      NGX_HTTP_MAIN_CONF|NGX_HTTP_SRV_CONF|NGX_HTTP_LOC_CONF|NGX_CONF_TAKE2,
+      ngx_conf_set_keyval_slot,
+      NGX_HTTP_LOC_CONF_OFFSET,
+      offsetof(ngx_http_js_loc_conf_t, ssl_conf_commands),
+      &ngx_http_js_ssl_conf_command_post },
 
 #endif
 

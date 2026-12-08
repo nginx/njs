@@ -57,7 +57,7 @@ http {
         ssl_certificate_key default.example.com.key;
 
         location /loc {
-            return 200 "You are at default.example.com.";
+            return 200 "You are at default.example.com ($ssl_protocol).";
         }
 
         location /success {
@@ -143,6 +143,15 @@ stream {
 
         proxy_pass 127.0.0.1:8081;
     }
+
+    server {
+        listen  127.0.0.1:8087;
+        js_preread  test.preread;
+        return  "conf_command $message";
+
+        include conf_command.conf;
+        js_fetch_trusted_certificate myca.crt;
+    }
 }
 
 EOF
@@ -151,6 +160,7 @@ my $p1 = port(8081);
 my $p2 = port(8082);
 my $p3 = port(8083);
 my $p4 = port(8084);
+my $p7 = port(8087);
 
 $t->write_file('test.js', <<EOF);
     function test_njs(r) {
@@ -162,8 +172,9 @@ $t->write_file('test.js', <<EOF);
             if (data.startsWith('GO')) {
                 s.off('upload');
                 ngx.fetch('https://' + data.substring(2) + ':$p1/loc')
-                   .then(reply => {
-                       s.variables.message = 'https OK - ' + reply.status;
+                   .then(reply => reply.text().then(body => [reply.status, body]))
+                   .then(res => {
+                       s.variables.message = 'https OK - ' + res[0] + ' ' + res[1];
                        s.done();
                    })
                    .catch(e => {
@@ -243,6 +254,10 @@ foreach my $name ('intermediate', 'default.example.com', '1.example.com') {
 
 $t->write_file('certserial', '1000');
 $t->write_file('certindex', '');
+$t->write_file('conf_command.conf',
+	$t->has_feature('openssl:1.1.1') && !$t->has_module('BoringSSL|AWS-LC')
+	? 'js_fetch_conf_command MaxProtocol TLSv1.2;'
+	: '');
 
 system("openssl ca -batch -config $d/myca.conf "
 	. "-keyfile $d/myca.key -cert $d/myca.crt "
@@ -263,7 +278,7 @@ foreach my $name ('default.example.com', '1.example.com') {
 
 $t->try_run('no njs.fetch');
 
-$t->plan(6);
+$t->plan(7);
 
 $t->run_daemon(\&dns_daemon, port(8981), $t);
 $t->waitforfile($t->testdir . '/' . port(8981));
@@ -278,6 +293,14 @@ like(stream("127.0.0.1:$p3")->io('GOlocalhost'),
 	qr/connect failed/s, 'stream wrong CN');
 like(stream("127.0.0.1:$p4")->io('GOdefaul.example.com'),
 	qr/connect failed/s, 'stream verify_depth too small');
+
+SKIP: {
+skip 'no SSL_CONF_cmd support', 1 unless $t->has_feature('openssl:1.1.1')
+	&& !$t->has_module('BoringSSL|AWS-LC');
+
+like(stream("127.0.0.1:$p7")->io('GOdefault.example.com'),
+	qr/https OK - 200 .*TLSv1\.2/s, 'stream conf_command');
+}
 
 like(https_get('default.example.com', port(8085), '/backend'),
 	qr!BACKEND OK!, 'access https fetch');
