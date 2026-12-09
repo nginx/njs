@@ -11,6 +11,8 @@
 
 #define OPENSSL_SUPPRESS_DEPRECATED
 
+#include <njs_sprintf.h>
+
 #include <openssl/bn.h>
 #include <openssl/bio.h>
 #include <openssl/x509.h>
@@ -374,6 +376,84 @@ njs_ecdsa_sig_set0(ECDSA_SIG *sig, BIGNUM *r, BIGNUM *s)
 
     return 1;
 #endif
+}
+
+
+njs_inline u_char *
+njs_openssl_cpystrn(u_char *dst, u_char *src, size_t n)
+{
+    if (n == 0) {
+        return dst;
+    }
+
+    while (--n) {
+        *dst = *src;
+
+        if (*dst == '\0') {
+            return dst;
+        }
+
+        dst++;
+        src++;
+    }
+
+    *dst = '\0';
+
+    return dst;
+}
+
+
+njs_inline u_char *
+njs_openssl_error(u_char *errstr, u_char *last, const char *fmt, va_list args)
+{
+    int            flags;
+    u_char         *p;
+    const char     *data;
+    unsigned long  n;
+
+    p = njs_vsprintf(errstr, last - 1, fmt, args);
+
+    if (ERR_peek_error()) {
+        p = njs_openssl_cpystrn(p, (u_char *) " (SSL:", last - p);
+
+        for ( ;; ) {
+
+            n = ERR_peek_error_data(&data, &flags);
+
+            if (n == 0) {
+                break;
+            }
+
+            /* ERR_error_string_n() requires at least one byte */
+
+            if (p >= last - 1) {
+                goto next;
+            }
+
+            *p++ = ' ';
+
+            ERR_error_string_n(n, (char *) p, last - p);
+
+            while (p < last && *p) {
+                p++;
+            }
+
+            if (p < last && *data && (flags & ERR_TXT_STRING)) {
+                *p++ = ':';
+                p = njs_openssl_cpystrn(p, (u_char *) data, last - p);
+            }
+
+        next:
+
+            (void) ERR_get_error();
+        }
+
+        if (p < last) {
+            *p++ = ')';
+        }
+    }
+
+    return p;
 }
 
 
