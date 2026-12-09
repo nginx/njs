@@ -10784,6 +10784,21 @@ static njs_unit_test_t  njs_test[] =
     { njs_str("''.match(/^$/g)"),
       njs_str("") },
 
+    { njs_str("JSON.stringify('abc'.match(/^./g))"),
+      njs_str("[\"a\"]") },
+
+    { njs_str("JSON.stringify('a\\nb'.match(/^./gm))"),
+      njs_str("[\"a\",\"b\"]") },
+
+    { njs_str("'a a'.match(/\\b/g).length"),
+      njs_str("4") },
+
+    { njs_str("JSON.stringify('a'.match(/$/g))"),
+      njs_str("[\"\"]") },
+
+    { njs_str("JSON.stringify('ab'.match(/(?=b)/g))"),
+      njs_str("[\"\"]") },
+
     { njs_str("'abcdefgh'.match(/def/)"),
       njs_str("def") },
 
