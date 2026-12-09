@@ -18,6 +18,10 @@ let createHash_tsuite = {
     name: "createHash tests",
     skip: () => !cr.createHash,
     T: async (params) => {
+        if (params.hash === 'md5' && !has_algorithm('md5')) {
+            return 'SKIPPED';
+        }
+
         var h = params.hash_value ? params.hash_value(params.hash)
                                   : cr.createHash(params.hash);
 
@@ -267,6 +271,10 @@ let createHmac_tsuite = {
     name: "createHmac tests",
     skip: () => !cr.createHmac,
     T: async (params) => {
+        if (params.hash === 'md5' && !has_algorithm('md5')) {
+            return 'SKIPPED';
+        }
+
         var h = params.hmac_value ? params.hmac_value(params.hash, params.key)
                                   : cr.createHmac(params.hash, params.key || '');
 
@@ -497,8 +505,50 @@ let createHmac_tsuite = {
 ]};
 
 
+let openssl_error_tsuite = {
+    name: "OpenSSL error queue tests",
+    skip: () => (!cr.createHash || !globalThis.crypto
+                 || !globalThis.crypto.subtle || has_algorithm('md4')),
+    T: async (params) => {
+        let failed = false;
+
+        try {
+            params.fn();
+        } catch (e) {
+            failed = true;
+        }
+
+        if (!failed) {
+            throw Error("expected error was not thrown");
+        }
+
+        let key = await globalThis.crypto.subtle.importKey(
+            "raw", new Uint8Array(16), { name: "AES-GCM" }, true,
+            ["encrypt", "decrypt"]);
+
+        try {
+            await globalThis.crypto.subtle.decrypt(
+                { name: "AES-GCM", iv: new Uint8Array(12) },
+                key, new Uint8Array(16));
+        } catch (e) {
+            if (String(e.message).toUpperCase().includes("MD4")) {
+                throw Error(`stale OpenSSL error leaked: "${e.message}"`);
+            }
+        }
+
+        return 'SUCCESS';
+    },
+
+    tests: [
+        { fn: () => cr.createHash('md4') },
+        { fn: () => cr.createHmac('md4', 'secret') },
+    ]
+};
+
+
 run([
     createHash_tsuite,
-    createHmac_tsuite
+    createHmac_tsuite,
+    openssl_error_tsuite,
 ])
 .then($DONE, $DONE);

@@ -47,6 +47,7 @@ static njs_int_t njs_crypto_create_hmac(njs_vm_t *vm, njs_value_t *args,
 
 static void njs_crypto_cleanup_digest(void *data);
 static void njs_crypto_cleanup_hmac(void *data);
+static void njs_crypto_error(njs_vm_t *vm, const char *fmt, ...);
 
 static njs_int_t njs_crypto_init(njs_vm_t *vm);
 
@@ -262,7 +263,7 @@ njs_crypto_create_hash(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
     cln->data = dgst;
 
     if (EVP_DigestInit_ex(dgst->ctx, md, NULL) <= 0) {
-        njs_vm_error(vm, "EVP_DigestInit_ex() failed");
+        njs_crypto_error(vm, "EVP_DigestInit_ex() failed");
         return NJS_ERROR;
     }
 
@@ -343,13 +344,13 @@ njs_hash_prototype_update(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
 
     if (!hmac) {
         if (EVP_DigestUpdate(dgst->ctx, data.start, data.length) <= 0) {
-            njs_vm_error(vm, "EVP_DigestUpdate() failed");
+            njs_crypto_error(vm, "EVP_DigestUpdate() failed");
             return NJS_ERROR;
         }
 
     } else {
         if (HMAC_Update(ctx->ctx, data.start, data.length) <= 0) {
-            njs_vm_error(vm, "HMAC_Update() failed");
+            njs_crypto_error(vm, "HMAC_Update() failed");
             return NJS_ERROR;
         }
     }
@@ -408,7 +409,7 @@ njs_hash_prototype_digest(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
 
     if (!hmac) {
         if (EVP_DigestFinal_ex(dgst->ctx, digest, &len) <= 0) {
-            njs_vm_error(vm, "EVP_DigestFinal_ex() failed");
+            njs_crypto_error(vm, "EVP_DigestFinal_ex() failed");
             return NJS_ERROR;
         }
 
@@ -417,7 +418,7 @@ njs_hash_prototype_digest(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
 
     } else {
         if (HMAC_Final(ctx->ctx, digest, &len) <= 0) {
-            njs_vm_error(vm, "HMAC_Final() failed");
+            njs_crypto_error(vm, "HMAC_Final() failed");
             return NJS_ERROR;
         }
 
@@ -479,7 +480,7 @@ njs_hash_prototype_copy(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
     cln->data = copy;
 
     if (EVP_MD_CTX_copy_ex(copy->ctx, dgst->ctx) <= 0) {
-        njs_vm_error(vm, "EVP_MD_CTX_copy_ex() failed");
+        njs_crypto_error(vm, "EVP_MD_CTX_copy_ex() failed");
         return NJS_ERROR;
     }
 
@@ -556,7 +557,7 @@ njs_crypto_create_hmac(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
     cln->data = ctx;
 
     if (HMAC_Init_ex(ctx->ctx, key.start, (int) key.length, md, NULL) <= 0) {
-        njs_vm_error(vm, "HMAC_Init_ex() failed");
+        njs_crypto_error(vm, "HMAC_Init_ex() failed");
         return NJS_ERROR;
     }
 
@@ -650,6 +651,21 @@ njs_crypto_cleanup_hmac(void *data)
         njs_hmac_ctx_free(ctx->ctx);
         ctx->ctx = NULL;
     }
+}
+
+
+static void
+njs_crypto_error(njs_vm_t *vm, const char *fmt, ...)
+{
+    u_char   *p;
+    va_list  args;
+    u_char   errstr[NJS_MAX_ERROR_STR];
+
+    va_start(args, fmt);
+    p = njs_openssl_error(errstr, &errstr[NJS_MAX_ERROR_STR], fmt, args);
+    va_end(args);
+
+    njs_vm_error(vm, "%*s", p - errstr, errstr);
 }
 
 
