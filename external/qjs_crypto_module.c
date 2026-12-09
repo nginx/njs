@@ -41,6 +41,7 @@ static JSValue qjs_crypto_create_hmac(JSContext *cx, JSValueConst this_val,
     int argc, JSValueConst *argv);
 static void qjs_hash_finalizer(JSRuntime *rt, JSValue val);
 static void qjs_hmac_finalizer(JSRuntime *rt, JSValue val);
+static void qjs_crypto_error(JSContext *cx, const char *fmt, ...);
 static int qjs_crypto_module_init(JSContext *cx, JSModuleDef *m);
 static JSModuleDef * qjs_crypto_init(JSContext *cx, const char *module_name);
 
@@ -143,7 +144,7 @@ qjs_crypto_create_hash(JSContext *cx, JSValueConst this_val, int argc,
     if (EVP_DigestInit_ex(dgst->ctx, md, NULL) <= 0) {
         njs_evp_md_ctx_free(dgst->ctx);
         js_free(cx, dgst);
-        qjs_throw_error(cx, "EVP_DigestInit_ex() failed");
+        qjs_crypto_error(cx, "EVP_DigestInit_ex() failed");
         return JS_EXCEPTION;
     }
 
@@ -226,7 +227,7 @@ qjs_hash_prototype_update(JSContext *cx, JSValueConst this_val, int argc,
                     <= 0)
                 {
                     js_free(cx, content.start);
-                    qjs_throw_error(cx, "EVP_DigestUpdate() failed");
+                    qjs_crypto_error(cx, "EVP_DigestUpdate() failed");
                     return JS_EXCEPTION;
                 }
 
@@ -234,7 +235,7 @@ qjs_hash_prototype_update(JSContext *cx, JSValueConst this_val, int argc,
                 if (HMAC_Update(hctx->ctx, content.start, content.length) <= 0)
                 {
                     js_free(cx, content.start);
-                    qjs_throw_error(cx, "HMAC_Update() failed");
+                    qjs_crypto_error(cx, "HMAC_Update() failed");
                     return JS_EXCEPTION;
                 }
             }
@@ -245,14 +246,14 @@ qjs_hash_prototype_update(JSContext *cx, JSValueConst this_val, int argc,
             if (!hmac) {
                 if (EVP_DigestUpdate(dgst->ctx, str.start, str.length) <= 0) {
                     JS_FreeCString(cx, (const char *) str.start);
-                    qjs_throw_error(cx, "EVP_DigestUpdate() failed");
+                    qjs_crypto_error(cx, "EVP_DigestUpdate() failed");
                     return JS_EXCEPTION;
                 }
 
             } else {
                 if (HMAC_Update(hctx->ctx, str.start, str.length) <= 0) {
                     JS_FreeCString(cx, (const char *) str.start);
-                    qjs_throw_error(cx, "HMAC_Update() failed");
+                    qjs_crypto_error(cx, "HMAC_Update() failed");
                     return JS_EXCEPTION;
                 }
             }
@@ -263,13 +264,13 @@ qjs_hash_prototype_update(JSContext *cx, JSValueConst this_val, int argc,
     } else if (!JS_IsException(qjs_typed_array_data(cx, argv[0], &str))) {
         if (!hmac) {
             if (EVP_DigestUpdate(dgst->ctx, str.start, str.length) <= 0) {
-                qjs_throw_error(cx, "EVP_DigestUpdate() failed");
+                qjs_crypto_error(cx, "EVP_DigestUpdate() failed");
                 return JS_EXCEPTION;
             }
 
         } else {
             if (HMAC_Update(hctx->ctx, str.start, str.length) <= 0) {
-                qjs_throw_error(cx, "HMAC_Update() failed");
+                qjs_crypto_error(cx, "HMAC_Update() failed");
                 return JS_EXCEPTION;
             }
         }
@@ -305,7 +306,7 @@ qjs_hash_prototype_digest(JSContext *cx, JSValueConst this_val, int argc,
         }
 
         if (EVP_DigestFinal_ex(dgst->ctx, digest, &len) <= 0) {
-            qjs_throw_error(cx, "EVP_DigestFinal_ex() failed");
+            qjs_crypto_error(cx, "EVP_DigestFinal_ex() failed");
             return JS_EXCEPTION;
         }
 
@@ -323,7 +324,7 @@ qjs_hash_prototype_digest(JSContext *cx, JSValueConst this_val, int argc,
         }
 
         if (HMAC_Final(hctx->ctx, digest, &len) <= 0) {
-            qjs_throw_error(cx, "HMAC_Final() failed");
+            qjs_crypto_error(cx, "HMAC_Final() failed");
             return JS_EXCEPTION;
         }
 
@@ -377,7 +378,7 @@ qjs_hash_prototype_copy(JSContext *cx, JSValueConst this_val, int argc,
     if (EVP_MD_CTX_copy_ex(copy->ctx, dgst->ctx) <= 0) {
         njs_evp_md_ctx_free(copy->ctx);
         js_free(cx, copy);
-        qjs_throw_error(cx, "EVP_MD_CTX_copy_ex() failed");
+        qjs_crypto_error(cx, "EVP_MD_CTX_copy_ex() failed");
         return JS_EXCEPTION;
     }
 
@@ -447,7 +448,7 @@ qjs_crypto_create_hmac(JSContext *cx, JSValueConst this_val, int argc,
             JS_FreeCString(cx, (const char *) key.start);
         }
 
-        qjs_throw_error(cx, "HMAC_Init_ex() failed");
+        qjs_crypto_error(cx, "HMAC_Init_ex() failed");
         return JS_EXCEPTION;
     }
 
@@ -570,6 +571,21 @@ static JSValue
 qjs_buffer_digest(JSContext *cx, const njs_str_t *src)
 {
     return qjs_buffer_copy(cx, src->start, src->length);
+}
+
+
+static void
+qjs_crypto_error(JSContext *cx, const char *fmt, ...)
+{
+    u_char   *p;
+    va_list  args;
+    u_char   errstr[NJS_MAX_ERROR_STR];
+
+    va_start(args, fmt);
+    p = njs_openssl_error(errstr, &errstr[NJS_MAX_ERROR_STR], fmt, args);
+    va_end(args);
+
+    qjs_throw_error(cx, "%.*s", (int) (p - errstr), errstr);
 }
 
 
