@@ -136,10 +136,53 @@ njs_regex_is_identity_escape(u_char c, njs_bool_t in_class, u_char next)
 }
 
 
+njs_inline njs_bool_t
+njs_regex_is_hex_digit(u_char c)
+{
+    return (c >= '0' && c <= '9')
+           || (c >= 'A' && c <= 'F')
+           || (c >= 'a' && c <= 'f');
+}
+
+
+/*
+ * JavaScript quantifiers are "{m}", "{m,}", and "{m,n}" with no
+ * whitespace.  Anything else, including "{,n}" and "{ 1, 2 }", is literal.
+ * PCRE2 10.43 and later treats spaces and tabs inside braces as quantifiers.
+ */
+njs_inline njs_bool_t
+njs_regex_is_js_quantifier(u_char *p, u_char *end)
+{
+    if (p >= end || *p != '{') {
+        return 0;
+    }
+
+    p++;
+
+    if (p >= end || *p < '0' || *p > '9') {
+        return 0;
+    }
+
+    do {
+        p++;
+    } while (p < end && *p >= '0' && *p <= '9');
+
+    if (p < end && *p == ',') {
+        p++;
+
+        while (p < end && *p >= '0' && *p <= '9') {
+            p++;
+        }
+    }
+
+    return p < end && *p == '}';
+}
+
+
 njs_int_t
 njs_regex_escape(njs_mp_t *mp, njs_str_t *text)
 {
-    u_char      c, next, *p, *last, *start, *end, buf[3];
+    u_char      c, next, *p, *last, *start, *end, buf[4];
     njs_chb_t   chain;
     njs_int_t   ret;
     njs_bool_t  in;
@@ -219,8 +262,7 @@ njs_regex_escape(njs_mp_t *mp, njs_str_t *text)
             break;
 
         case '{':
-            if (!in && p + 1 < end && p[1] == ',') {
-                /* PCRE2 >= 10.43 treats "{,n}" as "{0,n}", JS as literal. */
+            if (!in && !njs_regex_is_js_quantifier(p, end)) {
                 njs_chb_append(&chain, last, p - last);
                 njs_chb_append_literal(&chain, "\\{");
                 last = p + 1;
@@ -276,10 +318,26 @@ njs_regex_escape(njs_mp_t *mp, njs_str_t *text)
                 }
 
             } else if (njs_regex_is_identity_escape(c, in, next)) {
-                /* Strip '\' from JS identity escapes (\C, \Q, \E, \K, ...). */
+                /*
+                 * Strip '\' from a JavaScript identity escape (\C, \Q, ...).
+                 * A bare hex digit would finish a preceding \x or \u escape
+                 * (\x\A1 -> \xA1), so write those letters as \xHH.
+                 */
                 njs_chb_append(&chain, last, p - last);
-                p += 1;
-                last = p;
+
+                if (njs_regex_is_hex_digit(c)) {
+                    buf[0] = '\\';
+                    buf[1] = 'x';
+                    buf[2] = (c >> 4) + ((c >> 4) < 10 ? '0' : 'a' - 10);
+                    buf[3] = (c & 0x0f) + ((c & 0x0f) < 10 ? '0' : 'a' - 10);
+                    njs_chb_append(&chain, buf, 4);
+                    p += 1;
+                    last = p + 1;
+
+                } else {
+                    p += 1;
+                    last = p;
+                }
 
             } else {
                 p += 1;
