@@ -6200,85 +6200,16 @@ njs_webcrypto_array_buffer(njs_vm_t *vm, njs_value_t *retval,
 }
 
 
-static u_char *
-njs_cpystrn(u_char *dst, u_char *src, size_t n)
-{
-    if (n == 0) {
-        return dst;
-    }
-
-    while (--n) {
-        *dst = *src;
-
-        if (*dst == '\0') {
-            return dst;
-        }
-
-        dst++;
-        src++;
-    }
-
-    *dst = '\0';
-
-    return dst;
-}
-
-
 static void
 njs_webcrypto_error(njs_vm_t *vm, const char *fmt, ...)
 {
-    int            flags;
-    u_char         *p, *last;
-    va_list        args;
-    const char     *data;
-    unsigned long  n;
-    u_char         errstr[NJS_MAX_ERROR_STR];
-
-    last = &errstr[NJS_MAX_ERROR_STR];
+    u_char   *p;
+    va_list  args;
+    u_char   errstr[NJS_MAX_ERROR_STR];
 
     va_start(args, fmt);
-    p = njs_vsprintf(errstr, last - 1, fmt, args);
+    p = njs_openssl_error(errstr, &errstr[NJS_MAX_ERROR_STR], fmt, args);
     va_end(args);
-
-    if (ERR_peek_error()) {
-        p = njs_cpystrn(p, (u_char *) " (SSL:", last - p);
-
-        for ( ;; ) {
-
-            n = ERR_peek_error_data(&data, &flags);
-
-            if (n == 0) {
-                break;
-            }
-
-            /* ERR_error_string_n() requires at least one byte */
-
-            if (p >= last - 1) {
-                goto next;
-            }
-
-            *p++ = ' ';
-
-            ERR_error_string_n(n, (char *) p, last - p);
-
-            while (p < last && *p) {
-                p++;
-            }
-
-            if (p < last && *data && (flags & ERR_TXT_STRING)) {
-                *p++ = ':';
-                p = njs_cpystrn(p, (u_char *) data, last - p);
-            }
-
-        next:
-
-            (void) ERR_get_error();
-        }
-
-        if (p < last) {
-            *p++ = ')';
-        }
-    }
 
     njs_vm_error(vm, "%*s", p - errstr, errstr);
 }
