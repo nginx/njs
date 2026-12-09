@@ -165,7 +165,8 @@ njs_buffer_set(njs_vm_t *vm, njs_value_t *value, const u_char *start,
     buffer->object.extensible = 1;
     buffer->object.error_data = 0;
     buffer->object.fast_array = 0;
-    buffer->u.data = (void *) start;
+    buffer->u.data = (start != NULL || size != 0) ? (void *) start
+                                                  : (void *) "";
     buffer->size = size;
 
     proto = njs_vm_proto(vm, NJS_OBJ_TYPE_BUFFER);
