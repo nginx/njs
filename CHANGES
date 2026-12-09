@@ -1,3 +1,166 @@
+Changes with njs 1.0.3                                       10 Dec 2026
+
+    nginx modules:
+
+    *) Feature: added js_fetch_conf_command directive in HTTP and Stream
+       modules to set arbitrary OpenSSL configuration parameters for
+       ngx.fetch().
+
+    *) Change: the default value of the js_fetch_protocols directive is
+       now "TLSv1.2 TLSv1.3".
+
+    *) Change: r.args now returns an object with a null prototype and no
+       longer stops parsing after 1000 arguments.
+
+    *) Change: r.parent is now undefined in a subrequest handler, and
+       r.setReturnValue() and r.readRequest*() throw TypeError when
+       called on a subrequest reply.  ngx.fetch(), setTimeout(), and
+       setImmediate() are now rejected during module initialization.
+
+    *) Bugfix: fixed validation of subrequest and internal redirect
+       arguments in r.subrequest() and r.internalRedirect().  Arguments
+       containing control characters or spaces are now rejected.
+       Thanks to Basavaraj S m.
+
+    *) Bugfix: fixed stopping address failover after a response has
+       started and skipping the proxy CONNECT tunnel when a
+       variable-defined proxy evaluates to empty in ngx.fetch().
+       Thanks to Basavaraj S m.
+
+    *) Bugfix: fixed HTTPS proxy failover, SSL tunnel initialization
+       after CONNECT, early error responses while sending a large
+       request body, and keepalive connection reuse after incomplete
+       responses in ngx.fetch().
+
+    *) Bugfix: fixed shared dictionary state file saving getting stuck
+       across reloads, worker shutdown hangs, invalid JSON state output
+       with expired or non-finite entries, number precision loss,
+       expired entry handling in write operations, and 32-bit timer
+       wraparound.
+       Thanks to Jean-Christophe Chenailler.
+
+    *) Bugfix: fixed QuickJS lifetime and memory leak issues in Fetch,
+       HTTP request, subrequest, and Stream session objects across
+       reused contexts.
+
+    *) Bugfix: fixed use-after-free in Stream event handlers and exit
+       hooks when a callback replaced or unregistered itself in the
+       QuickJS engine, and fixed event state corruption after a rejected
+       s.on() or s.off() call.
+
+    *) Bugfix: fixed asynchronous s.send() without a direction writing
+       to a returned filter stack frame, and missing argument count
+       checks in s.sendUpstream() and s.sendDownstream() in the QuickJS
+       engine.
+
+    *) Bugfix: fixed clearTimeout() corrupting the event tree when
+       called from its own callback, removing unrelated pending events
+       for non-timer IDs, or failing on unknown timer IDs.
+
+    *) Bugfix: fixed top-level await error and pending promise handling
+       during module loading in the QuickJS engine.
+
+    *) Bugfix: fixed splitting of percent-encoded separators in r.args
+       in the QuickJS engine.
+
+    *) Bugfix: fixed propagating callback exceptions in
+       Headers.prototype.forEach() in the QuickJS engine.
+
+    *) Bugfix: fixed availability of Ed25519, X25519, and AES-KW
+       WebCrypto algorithms in nginx modules.
+
+    Core:
+
+    *) Improvement: explicitly disabled network access in the XML
+       parser as defense in depth.
+
+    *) Change: library and host environment failures in nginx, OpenSSL,
+       zlib, and libxml2 are now reported as Error instead of
+       InternalError in both engines.
+
+    *) Change: querystring.parse() now returns an object with a null
+       prototype and handles the maxKeys option as in Node.js.
+
+    *) Change: fs flag and mode options are now validated as in Node.js,
+       and mode strings are parsed as octal numbers.
+
+    *) Bugfix: fixed local variable and argument references on 64-bit
+       big-endian platforms in the njs engine.
+
+    *) Bugfix: fixed SubtleCrypto methods in the QuickJS engine and
+       unsupported generateKey() algorithms in the njs engine to always
+       return a Promise.
+
+    *) Bugfix: fixed AES-CTR out-of-bounds write on empty input and
+       rejected negative counter lengths in WebCrypto.
+       Thanks to Basavaraj S m.
+
+    *) Bugfix: fixed parameter validation, error reporting, and memory
+       leaks across WebCrypto operations, including ECDSA signature
+       length mismatches, OpenSSL error queue cleanup, and use-after-free
+       of BufferSource and ECDH key arguments in the QuickJS engine.
+
+    *) Bugfix: fixed draining and reporting the OpenSSL error queue on
+       digest and HMAC failures in the crypto module.
+
+    *) Bugfix: fixed copy-on-write handling for shared ArrayBuffers in
+       DataView, TextEncoder.prototype.encodeInto(), and
+       crypto.getRandomValues() in the njs engine.
+
+    *) Bugfix: fixed use-after-free when a buffer is detached during
+       argument conversion in Buffer, fs.readSync(), fs.writeSync(),
+       FileHandle.read(), FileHandle.write(),
+       TextDecoder.prototype.decode(), and
+       TextEncoder.prototype.encodeInto(), and in Buffer.concat() in the
+       QuickJS engine.
+       Thanks to Basavaraj S m.
+
+    *) Bugfix: fixed clamping of length-tracking TypedArrays after
+       backing ArrayBuffer resize in the QuickJS engine.
+
+    *) Bugfix: fixed infinite loops and stack overflows on cyclic
+       objects and valueOf() leaks in Buffer.from().
+
+    *) Bugfix: fixed symlink race in recursive fs.rmdir(),
+       fs.rmdirSync(), and fs.promises.rmdir().
+       Thanks to Basavaraj S m.
+
+    *) Bugfix: fixed default file mode in fs.readFile(), directory entry
+       Buffer ownership in fs.readdir() in the njs engine, and option
+       handling in the QuickJS fs module.
+
+    *) Bugfix: fixed setting the inflate dictionary for wrapped streams
+       in the zlib module and released temporary working buffers in the
+       njs engine.
+       Thanks to Basavaraj S m.
+
+    *) Bugfix: fixed omitted arguments and stream BOM handling in
+       TextDecoder.prototype.decode().
+       Thanks to Basavaraj S m.
+
+    *) Bugfix: fixed preserving comments when an excluding node is
+       specified in XML canonicalization and ignoring DTD attribute
+       declarations in XMLNode.removeAttribute().
+
+    *) Bugfix: fixed UTF-8 and UTF-16 decoding after invalid sequences
+       or unpaired surrogates in querystring, String.fromCharCode(),
+       String.fromCodePoint(), JSON.parse(), and string literals.
+       Thanks to Basavaraj S m.
+
+    *) Bugfix: fixed overlong Unicode code point escapes in the njs
+       parser.
+       Thanks to Dean Chen.
+
+    *) Bugfix: fixed String.prototype.match() returning an empty array
+       on no match, global match context and empty-match advancement,
+       and RegExp.prototype.source preservation in the njs engine.
+
+    *) Bugfix: fixed initialization checks for identifier expression
+       statements and Array.prototype.toString() forwarding arguments to
+       join() in the njs engine.
+
+    *) Bugfix: fixed zero-length allocations with QuickJS-NG.
+
 Changes with njs 1.0.2                                       14 Oct 2026
 
     nginx modules:
