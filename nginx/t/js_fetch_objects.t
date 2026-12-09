@@ -239,6 +239,16 @@ $t->write_file('test.js', <<EOF);
                 h.forEach((v, k) => { r.push(`\${v}:\${k}`)})
                 return r.join('|');
              }, 'a:0, 4|c:2|q:5|z:3'],
+            ['forEach exception', () => {
+                var count = 0;
+                var h = new Headers({a: '0', b: '1'});
+                try {
+                    h.forEach(() => { count++; throw new Error('boom'); });
+                    return 'no error';
+                } catch (e) {
+                    return `\${count}:\${e.message}`;
+                }
+             }, '1:boom'],
             ['receiver', () => {
                 try {
                     (new Headers()).append.call({}, 'a', 'b');
