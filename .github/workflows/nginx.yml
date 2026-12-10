@@ -49,23 +49,32 @@ jobs:
         run: bash .github/scripts/nginx-ci.sh test qjs
 
   quickjs:
-    name: QuickJS ${{ matrix.linkage }} ASan
+    name: QuickJS ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
-          - linkage: static
+          - name: static ASan
+            linkage: static
+            ssl: 'yes'
             debug: 'no'
             asan-fast-unwind: 'yes'
-          - linkage: dynamic
+          - name: dynamic ASan
+            linkage: dynamic
+            ssl: 'yes'
+            debug: 'yes'
+            asan-fast-unwind: 'no'
+          - name: dynamic OpenSSL 3.5 FIPS ASan
+            linkage: dynamic
+            ssl: 'openssl-3.5-fips'
             debug: 'yes'
             asan-fast-unwind: 'no'
     env:
       CI_ENGINE: quickjs
       CI_LINKAGE: ${{ matrix.linkage }}
-      CI_SSL: 'yes'
+      CI_SSL: ${{ matrix.ssl }}
       CI_ASAN: 'yes'
       CI_ASAN_FAST_UNWIND: ${{ matrix.asan-fast-unwind }}
       CI_DEBUG: ${{ matrix.debug }}
