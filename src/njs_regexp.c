@@ -411,6 +411,28 @@ fail:
 }
 
 
+/*
+ * Identity escapes in "(?<name>" and "\k<name>" are not part of the name.
+ * Stripping the backslash would make "(?<\a>x)" a group named "a".
+ * "\u" escapes are left for the compiler; PCRE has no named-group escapes.
+ */
+static njs_int_t
+njs_regexp_group_name_check(njs_vm_t *vm, njs_str_t *text, u_char *p,
+    u_char *end)
+{
+    while (p < end && *p != '>') {
+        if (*p == '\\' && (p + 1 >= end || p[1] != 'u')) {
+            njs_syntax_error(vm, "Invalid regular expression \"%V\"", text);
+            return NJS_ERROR;
+        }
+
+        p++;
+    }
+
+    return NJS_OK;
+}
+
+
 static njs_int_t
 njs_regexp_pattern_validate(njs_vm_t *vm, njs_str_t *text)
 {
@@ -459,6 +481,14 @@ njs_regexp_pattern_validate(njs_vm_t *vm, njs_str_t *text)
 
         case '\\':
             if (p + 1 < end) {
+                if (p[1] == 'k' && p + 2 < end && p[2] == '<') {
+                    if (njs_regexp_group_name_check(vm, text, p + 3, end)
+                        != NJS_OK)
+                    {
+                        return NJS_ERROR;
+                    }
+                }
+
                 p++;
             }
 
@@ -481,7 +511,19 @@ njs_regexp_pattern_validate(njs_vm_t *vm, njs_str_t *text)
                 }
 
                 if (p[2] == '<') {
-                    p += (p + 3 < end && (p[3] == '=' || p[3] == '!')) ? 3 : 2;
+                    if (p + 3 < end && (p[3] == '=' || p[3] == '!')) {
+                        p += 3;
+
+                    } else if (njs_regexp_group_name_check(vm, text,
+                                                           p + 3, end)
+                               != NJS_OK)
+                    {
+                        return NJS_ERROR;
+
+                    } else {
+                        p += 2;
+                    }
+
                     break;
                 }
 
