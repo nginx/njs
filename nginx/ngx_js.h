@@ -135,7 +135,6 @@ typedef struct {
     ngx_engine_t          *engine;                                            \
     ngx_uint_t             reuse;                                             \
     size_t                 reuse_max_size;                                    \
-    ngx_js_queue_t        *reuse_queue;                                       \
     ngx_str_t              cwd;                                               \
     ngx_array_t           *imports;                                           \
     ngx_array_t           *paths;                                             \
@@ -331,6 +330,8 @@ struct ngx_engine_s {
     njs_arr_t                  *precompiled;
     njs_arr_t                  *native_modules;
     ngx_js_core_conf_t         *core_conf;
+    ngx_uint_t                  reuse;
+    ngx_js_queue_t             *reuse_queue;
 };
 
 
@@ -534,6 +535,7 @@ const char *ngx_js_errno_string(int errnum);
 ngx_js_queue_t *ngx_js_queue_create(ngx_pool_t *pool, ngx_uint_t capacity);
 ngx_int_t ngx_js_queue_push(ngx_js_queue_t *queue, void *item);
 void *ngx_js_queue_pop(ngx_js_queue_t *queue);
+void *ngx_js_queue_shift(ngx_js_queue_t *queue);
 
 
 extern njs_module_t  ngx_js_ngx_module;
