@@ -99,10 +99,17 @@ njs_utf8_prev(const u_char *p, const u_char *start)
 }
 
 
+/*
+ * njs_utf8_copy() copies a single UTF-8 character, at most 4 bytes, so that
+ * callers may reserve a fixed amount of room in the destination buffer.
+ * A continuation byte at the start of the source is copied on its own.
+ */
+
 njs_inline u_char *
 njs_utf8_copy(u_char *dst, const u_char **src, const u_char *end)
 {
     u_char        c;
+    njs_uint_t    n;
     const u_char  *p;
 
     p = *src;
@@ -111,7 +118,7 @@ njs_utf8_copy(u_char *dst, const u_char **src, const u_char *end)
 
     if ((c & 0x80) != 0) {
 
-        do {
+        for (n = 1; n < 4 && p < end; n++) {
             c = *p;
 
             if ((c & 0xC0) != 0x80) {
@@ -120,8 +127,7 @@ njs_utf8_copy(u_char *dst, const u_char **src, const u_char *end)
 
             *dst++ = c;
             p++;
-
-        } while (p < end);
+        }
     }
 
     *src = p;
