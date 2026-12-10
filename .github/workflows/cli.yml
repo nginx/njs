@@ -32,6 +32,10 @@ jobs:
           - name: QuickJS ASan debug-memory
             engine: quickjs
             mode: asan-debug-memory
+          - name: QuickJS OpenSSL 3.5 FIPS ASan
+            engine: quickjs
+            mode: asan
+            ssl: openssl-3.5-fips
           - name: QuickJS-NG
             engine: quickjs-ng
             mode: normal
@@ -44,6 +48,7 @@ jobs:
     env:
       CI_ENGINE: ${{ matrix.engine }}
       CI_MODE: ${{ matrix.mode }}
+      CI_SSL: ${{ matrix.ssl || 'system' }}
       DEB_BUILD_MAINT_OPTIONS: hardening=+all
       DEB_CFLAGS_MAINT_APPEND: -fPIC
       DEB_LDFLAGS_MAINT_APPEND: -Wl,--as-needed
@@ -89,11 +94,20 @@ jobs:
           meson install -C quickjs-ng/build
           echo "PKG_CONFIG_PATH=$HOME/.local/lib/pkgconfig" >> "$GITHUB_ENV"
 
+      - name: Build OpenSSL 3.5 with FIPS provider
+        if: env.CI_SSL == 'openssl-3.5-fips'
+        run: bash .github/scripts/openssl-fips-ci.sh build "$HOME/.local/openssl-3.5"
+
       - name: Configure and build CLI
         run: |
           cc_opt=$(dpkg-buildflags --get CFLAGS)
           ld_opt=$(dpkg-buildflags --get LDFLAGS)
           options=()
+
+          if [ "$CI_SSL" = "openssl-3.5-fips" ]; then
+              cc_opt="-I$HOME/.local/openssl-3.5/include $cc_opt"
+              ld_opt="-L$HOME/.local/openssl-3.5/lib -Wl,-rpath,$HOME/.local/openssl-3.5/lib $ld_opt"
+          fi
 
           case "$CI_ENGINE" in
               njs) options+=(--no-quickjs) ;;
@@ -128,3 +142,20 @@ jobs:
         run: make test
         env:
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+
+      - name: Test CLI under OpenSSL 3.5 FIPS provider
+        if: env.CI_SSL == 'openssl-3.5-fips'
+        run: |
+          grep -q 'OpenSSL 3\.5\.' build/njs_auto_config.h
+          ! readelf -Ws build/njs | grep -E '@OPENSSL_3\.[2-9]'
+
+          for cfg in openssl-fips.cnf openssl-fips-strict.cnf; do
+              OPENSSL_MODULES="$HOME/.local/openssl-3.5/lib/ossl-modules" \
+              OPENSSL_CONF="$HOME/.local/openssl-3.5/ssl/$cfg" \
+                  test/js_test test/crypto.t.mjs test/webcrypto/
+
+              OPENSSL_MODULES="$HOME/.local/openssl-3.5/lib/ossl-modules" \
+              OPENSSL_CONF="$HOME/.local/openssl-3.5/ssl/$cfg" \
+                  test/js_test --binary='build/njs -n QuickJS -m' \
+                  test/crypto.t.mjs test/webcrypto/
+          done

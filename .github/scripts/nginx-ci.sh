@@ -39,6 +39,10 @@ prepare() {
         *) echo "Unknown engine: $CI_ENGINE" >&2; exit 1 ;;
     esac
 
+    if [ "$CI_SSL" = "openssl-3.5-fips" ]; then
+        bash .github/scripts/openssl-fips-ci.sh build "$HOME/.local/openssl-3.5"
+    fi
+
     if [ "$CI_ASAN" = yes ]; then
         echo 'leak:ngx_event_process_init' > lsan_suppressions.txt
     fi
@@ -93,9 +97,25 @@ test_engine() {
 
     ulimit -c unlimited
     export TMPDIR
+    if [ "$CI_SSL" = "openssl-3.5-fips" ]; then
+        export PATH="$HOME/.local/openssl-3.5/bin:$PATH"
+    fi
     TMPDIR=$(mktemp -d)
     prove -v -j"$(nproc)" -Inginx-tests/lib --state=save nginx/t . \
         || prove -v -Inginx-tests/lib --state=failed
+
+    if [ "$CI_SSL" = "openssl-3.5-fips" ]; then
+        TMPDIR=$(mktemp -d)
+        OPENSSL_MODULES="$HOME/.local/openssl-3.5/lib/ossl-modules" \
+        OPENSSL_CONF="$HOME/.local/openssl-3.5/ssl/openssl-fips.cnf" \
+            prove -v -j"$(nproc)" -Inginx-tests/lib \
+                nginx/t/js_crypto.t nginx/t/js_webcrypto.t \
+                nginx/t/stream_js_crypto.t nginx/t/stream_js_webcrypto.t \
+                nginx/t/js_fetch_https.t nginx/t/js_fetch_https_keepalive.t \
+                nginx/t/js_fetch_https_pqc.t nginx/t/js_fetch_proxy_https.t \
+                nginx/t/js_fetch_proxy_keepalive.t nginx/t/js_fetch_verify.t \
+                nginx/t/stream_js_fetch_https.t
+    fi
 }
 
 case "${1:-}" in
@@ -155,7 +175,7 @@ options=(
 )
 
 case "$CI_SSL" in
-    yes)
+    yes | openssl-3.5-fips)
         options+=(--with-http_ssl_module --with-mail_ssl_module
             --with-stream_ssl_module --with-stream_ssl_preread_module)
         ;;
@@ -194,6 +214,29 @@ esac
 
 asan_environment
 
+abi30_cc_opt=$cc_opt
+abi30_ld_opt=$ld_opt
+
+if [ "$CI_SSL" = "openssl-3.5-fips" ]; then
+    cc_opt="-I$HOME/.local/openssl-3.5/include $cc_opt"
+    ld_opt="-L$HOME/.local/openssl-3.5/lib -Wl,-rpath,$HOME/.local/openssl-3.5/lib $ld_opt"
+
+    # Build against system OpenSSL 3.0 first to verify cross-minor dynamic ABI.
+    (
+        cd nginx-source
+        auto/configure --builddir=objs-abi30 "${options[@]}" \
+            --with-cc-opt="$abi30_cc_opt" \
+            --with-ld-opt="$abi30_ld_opt" \
+            || { cat objs-abi30/autoconf.err; exit 1; }
+        make -j"$(nproc)" modules
+        make -j"$(nproc)"
+    )
+    nginx-source/objs-abi30/nginx -V 2>&1 | grep -q 'built with OpenSSL 3\.0\.'
+    LD_LIBRARY_PATH="$HOME/.local/openssl-3.5/lib" \
+        nginx-source/objs-abi30/nginx -V 2>&1 \
+        | grep -q 'running with OpenSSL 3\.5\.'
+fi
+
 (
     cd nginx-source
     auto/configure "${options[@]}" --with-cc-opt="$cc_opt" \
@@ -206,4 +249,31 @@ asan_environment
 if [ "$CI_ENGINE" != njs ]; then
     grep -q '^#define NJS_HAVE_QUICKJS  1' \
         nginx-source/objs/njs/njs_auto_config.h
+fi
+
+if [ "$CI_SSL" = "openssl-3.5-fips" ]; then
+    nginx-source/objs/nginx -V 2>&1 | grep -q 'built with OpenSSL 3\.5\.'
+
+    # 1. 3.0-built nginx + 3.0-built dynamic modules running against 3.5 libs.
+    TMPDIR=$(mktemp -d) \
+    PATH="$HOME/.local/openssl-3.5/bin:$PATH" \
+    LD_LIBRARY_PATH="$HOME/.local/openssl-3.5/lib" \
+    TEST_NGINX_BINARY="$PWD/nginx-source/objs-abi30/nginx" \
+    TEST_NGINX_GLOBALS="load_module $PWD/nginx-source/objs-abi30/ngx_http_js_module.so; load_module $PWD/nginx-source/objs-abi30/ngx_stream_js_module.so;" \
+    TEST_NGINX_GLOBALS_HTTP='js_engine qjs;' \
+    TEST_NGINX_GLOBALS_STREAM='js_engine qjs;' \
+        prove -v -j"$(nproc)" -Inginx-tests/lib \
+            nginx/t/js_webcrypto.t nginx/t/js_fetch_https_pqc.t
+
+    # 2. 3.5-built nginx loading 3.0-built dynamic modules.
+    TMPDIR=$(mktemp -d) \
+    PATH="$HOME/.local/openssl-3.5/bin:$PATH" \
+    TEST_NGINX_BINARY="$PWD/nginx-source/objs/nginx" \
+    TEST_NGINX_GLOBALS="load_module $PWD/nginx-source/objs-abi30/ngx_http_js_module.so; load_module $PWD/nginx-source/objs-abi30/ngx_stream_js_module.so;" \
+    TEST_NGINX_GLOBALS_HTTP='js_engine qjs;' \
+    TEST_NGINX_GLOBALS_STREAM='js_engine qjs;' \
+        prove -v -j"$(nproc)" -Inginx-tests/lib \
+            nginx/t/js_webcrypto.t nginx/t/js_fetch_https_pqc.t
+
+    rm -rf nginx-source/objs-abi30
 fi
