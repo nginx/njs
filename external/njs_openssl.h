@@ -46,6 +46,14 @@
 #endif
 
 
+#if defined(EVP_CIPHER_CTX_FLAG_WRAP_ALLOW)                                   \
+    && (EVP_CIPHER_CTX_FLAG_WRAP_ALLOW != 0)
+#define NJS_OPENSSL_HAS_AES_KW  1
+#else
+#define NJS_OPENSSL_HAS_AES_KW  0
+#endif
+
+
 #if (OPENSSL_VERSION_NUMBER >= 0x10002000L                            \
      && (!defined LIBRESSL_VERSION_NUMBER                            \
          || LIBRESSL_VERSION_NUMBER >= 0x3010000fL))

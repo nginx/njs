@@ -203,7 +203,8 @@ SKIP: {
 
 SKIP: {
 	skip 'no AES-KW support in SSL library', 1
-		unless $t->has_feature('openssl:1.0.2')
+		unless ($t->has_feature('openssl:1.0.2')
+			&& !$t->has_module('BoringSSL|AWS-LC'))
 		|| $t->has_feature('libressl:3.0.0');
 
 	is(stream('127.0.0.1:' . port(8084))->read(), 'SUCCESS', 'AES-KW');
