@@ -60,7 +60,7 @@ let hmac_tsuite = {
     prepare_args: p,
     opts: {
         text: "SigneD-TExt",
-        key: { fmt: "raw", file: "aabbcc" },
+        key: { fmt: "raw", file: "000102030405060708090a0b0c0d0e0f" },
         import_alg: {
             name: "HMAC",
             hash: "SHA-256",
@@ -71,12 +71,14 @@ let hmac_tsuite = {
     },
 
     tests: [
-        { signature: "text.base64.sha256.hmac.sig", expected: true },
-        { signature: "text.base64.sha256.hmac.sig.broken", expected: false },
-        { signature: "text.base64.sha1.hmac.sig", expected: false },
-        { import_alg: { hash: "SHA-1" }, signature: "text.base64.sha1.hmac.sig", expected: true },
-        { import_alg: { hash: "SHA-1" }, signature: "text.base64.sha256.hmac.sig", expected: false },
-        { key: { file: "aabbccdd" }, signature: "text.base64.sha256.hmac.sig", expected: false },
+        { signature: "text.base64.sha256.hmac16.sig", expected: true },
+        { signature: "text.base64.sha256.hmac16.sig.broken", expected: false },
+        { signature: "text.base64.sha1.hmac16.sig", expected: false },
+        { import_alg: { hash: "SHA-1" }, signature: "text.base64.sha1.hmac16.sig", expected: true },
+        { import_alg: { hash: "SHA-1" }, signature: "text.base64.sha256.hmac16.sig", expected: false },
+        { key: { file: "000102030405060708090a0b0c0d0eff" }, signature: "text.base64.sha256.hmac16.sig", expected: false },
+        { key: { file: "aabbcc" }, signature: "text.base64.sha256.hmac.sig",
+          skip: async () => !await has_short_secret(), expected: true },
 ]};
 
 let rsassa_pkcs1_v1_5_tsuite = {
