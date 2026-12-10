@@ -386,3 +386,14 @@ function ngx_shared(dict: NgxSharedDict<string>, numeric: NgxSharedDict<number>)
     var s:NgxKeyValuePair<string> = dict.items()[0];
     var v:number = numeric.incr('foo', 1);
 }
+
+function stream_module(s: NginxStreamRequest) {
+    if (s.balancer) {
+        s.balancer.exclude(p => p.down);
+        if (s.balancer.peers.length > 0) {
+            s.balancer.select(s.balancer.peers[0], {port: 9000});
+        }
+        s.balancer.setAddr("127.0.0.1:9000");
+        s.balancer.reject(403);
+    }
+}
