@@ -5552,14 +5552,12 @@ qjs_webcrypto_key_algorithm(JSContext *cx, JSValueConst this_val)
         return JS_EXCEPTION;
     }
 
-    name = &qjs_webcrypto_alg[key->alg->type].name;
-
     obj = JS_NewObject(cx);
     if (JS_IsException(obj)) {
         return JS_EXCEPTION;
     }
 
-    ret = JS_NewStringLen(cx, (const char *) name->start, name->length);
+    ret = JS_NewString(cx, qjs_algorithm_string(key->alg));
     if (JS_IsException(ret)) {
         JS_FreeValue(cx, obj);
         return JS_EXCEPTION;
