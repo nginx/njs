@@ -103,8 +103,8 @@ let rsa_tsuite = {
     T: test,
     prepare_args: p,
     opts: {
-        enc: { fmt: "spki", key: "rsa.spki", hash: "SHA-256" },
-        dec: { fmt: "pkcs8", key: "rsa.pkcs8", hash: "SHA-256" },
+        enc: { fmt: "spki", key: "rsa_2048.spki", hash: "SHA-256" },
+        dec: { fmt: "pkcs8", key: "rsa_2048.pkcs8", hash: "SHA-256" },
     },
 
     tests: [
@@ -129,7 +129,13 @@ let rsa_tsuite = {
         { data: "aabbcc", enc: { hash: "SHA-256" }, dec: { hash: "SHA-384" }, exception: "Error: EVP_PKEY_decrypt() failed" },
         { data: "aabbcc", dec: { key: "rsa2.spki" }, exception: "Error: EVP_PKEY_decrypt() failed" },
 
-        { data: "aabbcc", enc: { fmt: "jwk", key: "rsa.enc.pub.jwk" }, dec: { fmt: "jwk", key: "rsa.dec.jwk" } },
+        { data: "aabbcc", enc: { fmt: "jwk", key: "rsa_2048.enc.pub.jwk" }, dec: { fmt: "jwk", key: "rsa_2048.dec.jwk" } },
+
+        { data: "aabbcc", enc: { key: "rsa.spki" }, dec: { key: "rsa.pkcs8" },
+          skip: async () => !await has_rsa_1024() },
+        { data: "aabbcc", enc: { fmt: "jwk", key: "rsa.enc.pub.jwk" },
+          dec: { fmt: "jwk", key: "rsa.dec.jwk" },
+          skip: async () => !await has_rsa_1024() },
 ]};
 
 run([rsa_tsuite])
