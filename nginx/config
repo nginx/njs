@@ -11,12 +11,14 @@ case "$NGX_OBJS" in
 esac
 
 NJS_DEPS="$ngx_addon_dir/ngx_js.h \
+    $ngx_addon_dir/ngx_js_balancer.h \
     $ngx_addon_dir/ngx_js_form.h \
     $ngx_addon_dir/ngx_js_http.h \
     $ngx_addon_dir/ngx_js_fetch.h \
     $ngx_addon_dir/ngx_js_modules.h \
     $ngx_addon_dir/ngx_js_shared_dict.h"
 NJS_SRCS="$ngx_addon_dir/ngx_js.c \
+    $ngx_addon_dir/ngx_js_balancer.c \
     $ngx_addon_dir/ngx_js_form.c \
     $ngx_addon_dir/ngx_js_http.c \
     $ngx_addon_dir/ngx_js_fetch.c \
@@ -161,6 +163,13 @@ NJS_ENGINE_LIB="$NJS_BUILD_DIR/libnjs.a"
 if [ "$NJS_HAVE_QUICKJS" = "YES" ];  then
     NJS_ENGINE_LIB="$NJS_ENGINE_LIB $NJS_BUILD_DIR/libqjs.a"
     QJS_SRCS="$QJS_SRCS $ngx_addon_dir/ngx_qjs_fetch.c"
+fi
+
+if [ -f src/stream/ngx_stream.h ] \
+   && grep NGX_STREAM_SPECIAL_RESPONSE src/stream/ngx_stream.h >/dev/null 2>&1
+then
+    echo " + nginx balancer status code support is found"
+    have=NJS_HAVE_NGX_BALANCER_STATUS_CODE . auto/have
 fi
 
 NJS_ENGINE_DEP="$NJS_ENGINE_LIB $NJS_BUILD_DIR/njs_auto_config.h"
