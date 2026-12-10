@@ -5480,7 +5480,7 @@ njs_key_ext_algorithm(njs_vm_t *vm, njs_object_prop_t *prop, uint32_t unused,
         return NJS_DECLINED;
     }
 
-    name = &njs_webcrypto_alg[key->alg->type].name;
+    name = njs_algorithm_string(key->alg);
     ret = njs_vm_value_string_create(vm, njs_value_arg(&alg), name->start,
                                      name->length);
     if (njs_slow_path(ret != NJS_OK)) {
