@@ -387,6 +387,52 @@ interface NgxSharedDict<V extends string | number = string | number> {
     size(): number;
 }
 
+interface NgxBalancerPeer {
+    readonly index: number;
+    readonly name: string;
+    readonly server: string;
+    readonly sid: string;
+    readonly backup: boolean;
+    readonly weight: number;
+    readonly effectiveWeight: number;
+    readonly conns: number;
+    readonly maxConns: number;
+    readonly fails: number;
+    readonly down: boolean;
+    readonly available: boolean;
+    readonly tried: boolean;
+    skip(): void;
+}
+
+interface NgxBalancerLastFailure {
+    readonly state: "failed" | "next";
+    readonly status: number;
+    readonly peer: string;
+}
+
+interface NgxBalancerSelectOptions {
+    port?: number;
+    host?: string;
+}
+
+interface NgxBalancerAddrOptions {
+    host?: string;
+}
+
+interface NgxBalancer {
+    readonly attempt: number;
+    readonly tries: number;
+    readonly lastFailure: NgxBalancerLastFailure | null;
+    readonly peers: NgxBalancerPeer[];
+    exclude(predicate: (peer: NgxBalancerPeer) => boolean): void;
+    select(peer: NgxBalancerPeer, options?: NgxBalancerSelectOptions): void;
+    setAddr(addr: string, options?: NgxBalancerAddrOptions): void;
+    setMoreTries(count: number): void;
+    bind(localAddr: string): void;
+    reject(status?: number): void;
+    recreateRequest(): void;
+}
+
 interface NgxGlobalShared {
     /**
      * Shared dictionaries.

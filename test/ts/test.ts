@@ -114,6 +114,27 @@ async function http_module(r: NginxHTTPRequest) {
     r.sendBuffer(Buffer.from("xxx"), {last:true});
     r.sendBuffer("xxx", {flush: true});
     r.done();
+
+    // js_balancer
+    if (r.balancer) {
+        let attempt: number = r.balancer.attempt;
+        let tries: number = r.balancer.tries;
+        let fail = r.balancer.lastFailure;
+        if (fail) {
+            s = fail.peer + fail.state + fail.status;
+        }
+        r.balancer.exclude(p => p.backup || p.down || !p.available);
+        if (r.balancer.peers.length > 0) {
+            let p = r.balancer.peers[0];
+            p.skip();
+            r.balancer.select(p, {port: 8080, host: "backend.local"});
+        }
+        r.balancer.setAddr("127.0.0.1:8080", {host: "backend.local"});
+        r.balancer.setMoreTries(2);
+        r.balancer.bind("127.0.0.1");
+        r.balancer.recreateRequest();
+        r.balancer.reject(503);
+    }
 }
 
 async function fs_module() {
@@ -364,4 +385,15 @@ function ngx_object() {
 function ngx_shared(dict: NgxSharedDict<string>, numeric: NgxSharedDict<number>) {
     var s:NgxKeyValuePair<string> = dict.items()[0];
     var v:number = numeric.incr('foo', 1);
+}
+
+function stream_module(s: NginxStreamRequest) {
+    if (s.balancer) {
+        s.balancer.exclude(p => p.down);
+        if (s.balancer.peers.length > 0) {
+            s.balancer.select(s.balancer.peers[0], {port: 9000});
+        }
+        s.balancer.setAddr("127.0.0.1:9000");
+        s.balancer.reject(403);
+    }
 }

@@ -71,11 +71,14 @@ enum {
     NGX_QJS_CLASS_ID_FETCH_HEADERS,
     NGX_QJS_CLASS_ID_FETCH_REQUEST,
     NGX_QJS_CLASS_ID_FETCH_RESPONSE,
+    NGX_QJS_CLASS_ID_BALANCER,
+    NGX_QJS_CLASS_ID_BALANCER_PEER,
 };
 #endif
 
 
 typedef struct ngx_js_loc_conf_s ngx_js_loc_conf_t;
+typedef struct ngx_js_balancer_s  ngx_js_balancer_t;
 typedef struct ngx_js_event_s ngx_js_event_t;
 typedef struct ngx_js_dict_s  ngx_js_dict_t;
 typedef struct ngx_js_ctx_s  ngx_js_ctx_t;
@@ -200,6 +203,7 @@ typedef struct {
 #define NGX_JS_COMMON_CTX                                                     \
     ngx_engine_t          *engine;                                            \
     ngx_js_loc_conf_t     *conf;                                              \
+    ngx_js_balancer_t     *balancer;                                          \
     ngx_log_t             *log;                                               \
     njs_opaque_value_t     args[3];                                           \
     njs_opaque_value_t     retval;                                            \
@@ -541,5 +545,6 @@ extern njs_module_t  ngx_js_ngx_module;
 
 #include "ngx_js_fetch.h"
 #include "ngx_js_shared_dict.h"
+#include "ngx_js_balancer.h"
 
 #endif /* _NGX_JS_H_INCLUDED_ */
