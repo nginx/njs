@@ -149,7 +149,7 @@ static JSValue qjs_cipher_aes_ctr(JSContext *cx, njs_str_t *data,
 static JSValue qjs_cipher_aes_cbc(JSContext *cx, njs_str_t *data,
     qjs_webcrypto_key_t *key, qjs_webcrypto_cipher_params_t *params,
     int encrypt);
-#if defined(EVP_CIPHER_CTX_FLAG_WRAP_ALLOW)
+#if (NJS_OPENSSL_HAS_AES_KW)
 static JSValue qjs_cipher_aes_kw(JSContext *cx, njs_str_t *data,
     qjs_webcrypto_key_t *key, int encrypt);
 #endif
@@ -327,7 +327,7 @@ static qjs_webcrypto_entry_t qjs_webcrypto_alg[] = {
                               1)
     },
 
-#if defined(EVP_CIPHER_CTX_FLAG_WRAP_ALLOW)
+#if (NJS_OPENSSL_HAS_AES_KW)
     {
       njs_str("AES-KW"),
       qjs_webcrypto_algorithm(QJS_ALGORITHM_AES_KW,
@@ -1341,7 +1341,7 @@ fail:
 }
 
 
-#if defined(EVP_CIPHER_CTX_FLAG_WRAP_ALLOW)
+#if (NJS_OPENSSL_HAS_AES_KW)
 static JSValue
 qjs_cipher_aes_kw(JSContext *cx, njs_str_t *data, qjs_webcrypto_key_t *key,
     int encrypt)
@@ -2995,7 +2995,7 @@ qjs_webcrypto_cipher_core(JSContext *cx, njs_str_t *data,
     case QJS_ALGORITHM_AES_CBC:
         return qjs_cipher_aes_cbc(cx, data, key, params, encrypt);
 
-#if defined(EVP_CIPHER_CTX_FLAG_WRAP_ALLOW)
+#if (NJS_OPENSSL_HAS_AES_KW)
     case QJS_ALGORITHM_AES_KW:
         return qjs_cipher_aes_kw(cx, data, key, encrypt);
 #endif
