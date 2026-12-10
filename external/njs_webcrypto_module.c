@@ -6,6 +6,7 @@
 
 
 #include <njs.h>
+#include <limits.h>
 #include <njs_assert.h>
 #include <njs_string.h>
 #include "njs_openssl.h"

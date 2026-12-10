@@ -6,6 +6,7 @@
 
 
 #include <qjs.h>
+#include <limits.h>
 #include <math.h>
 #include "njs_openssl.h"
 
