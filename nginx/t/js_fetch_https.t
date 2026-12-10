@@ -73,6 +73,12 @@ http {
             include conf_command.conf;
             js_fetch_trusted_certificate myca.crt;
         }
+
+        location /https.legacy {
+            js_content test.https_legacy;
+
+            js_fetch_trusted_certificate myca.crt;
+        }
     }
 
     server {
@@ -102,11 +108,25 @@ http {
             return 200 "You are at 1.example.com.";
         }
     }
+
+    server {
+        listen       127.0.0.1:8082 ssl;
+        server_name  default.example.com;
+
+        ssl_protocols TLSv1 TLSv1.1;
+        ssl_certificate default.example.com.chained.crt;
+        ssl_certificate_key default.example.com.key;
+
+        location /loc {
+            return 200 "legacy";
+        }
+    }
 }
 
 EOF
 
 my $p1 = port(8081);
+my $p2 = port(8082);
 
 $t->write_file('test.js', <<EOF);
     function test_njs(r) {
@@ -128,7 +148,16 @@ $t->write_file('test.js', <<EOF);
         .catch(e => r.return(501, e.message))
     }
 
-    export default {njs: test_njs, https};
+    async function https_legacy(r) {
+        try {
+            let reply = await ngx.fetch(`https://default.example.com:$p2/loc`);
+            r.return(200, await reply.text());
+        } catch (e) {
+            r.return(501, e.message);
+        }
+    }
+
+    export default {njs: test_njs, https, https_legacy};
 EOF
 
 my $d = $t->testdir();
@@ -204,7 +233,7 @@ foreach my $name ('default.example.com', '1.example.com') {
 
 $t->try_run('no njs.fetch');
 
-$t->plan(10);
+$t->plan(11);
 
 $t->run_daemon(\&dns_daemon, port(8981), $t);
 $t->waitforfile($t->testdir . '/' . port(8981));
@@ -221,6 +250,8 @@ like(http_get('/https.myca?domain=default.example.com'),
 	qr/You are at default.example.com.$/s, 'fetch https trusted certificate');
 like(http_get('/https.myca?domain=default.example.com&loc=proto'),
 	qr/TLSv1\.2$/s, 'fetch https explicit protocols');
+like(http_get('/https.legacy'),
+	qr/connect failed/s, 'fetch https legacy protocols rejected');
 
 SKIP: {
 skip 'no TLSv1.3 support', 1
