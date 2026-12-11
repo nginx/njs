@@ -397,5 +397,5 @@ See our [release page](https://nginx.org/en/docs/njs/changes.html) to keep track
 ---
 Additional documentation available at: https://nginx.org/en/docs/njs/
 
-©2024 F5, Inc. All rights reserved.
+©2026 F5, Inc. All rights reserved.
 https://www.f5.com/products/nginx
