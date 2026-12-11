@@ -122,8 +122,6 @@ njs_object_type_t njs_function_object_type(njs_vm_t *vm,
     njs_function_t *function);
 njs_int_t njs_function_capture_closure(njs_vm_t *vm, njs_function_t *function,
      njs_function_lambda_t *lambda);
-njs_int_t njs_function_capture_global_closures(njs_vm_t *vm,
-    njs_function_t *function);
 njs_int_t njs_function_frame_invoke(njs_vm_t *vm, njs_value_t *retval);
 
 

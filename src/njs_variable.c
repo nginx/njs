@@ -349,7 +349,7 @@ njs_label_remove(njs_parser_t *parser, uintptr_t atom_id)
 njs_bool_t
 njs_variable_closure_test(njs_parser_scope_t *root, njs_parser_scope_t *scope)
 {
-    if (root == scope) {
+    if (root == scope || scope->type == NJS_SCOPE_GLOBAL) {
         return 0;
     }
 

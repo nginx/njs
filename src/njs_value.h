@@ -229,11 +229,9 @@ struct njs_function_s {
 
     uint8_t                           args_count:4;
 
-    uint8_t                           closure_copied:1;
     uint8_t                           native:1;
     uint8_t                           ctor:1;
     uint8_t                           global_this:1;
-    uint8_t                           global:1;
 
     uint8_t                           magic8;
 

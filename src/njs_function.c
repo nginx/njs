@@ -543,13 +543,6 @@ njs_function_lambda_call(njs_vm_t *vm, njs_value_t *retval, void *promise_cap)
 
     njs_assert(function->context == NULL);
 
-    if (function->global && !function->closure_copied) {
-        ret = njs_function_capture_global_closures(vm, function);
-        if (njs_slow_path(ret != NJS_OK)) {
-            return NJS_ERROR;
-        }
-    }
-
     lambda = function->u.lambda;
 
     args = vm->top_frame->arguments;
@@ -807,97 +800,6 @@ njs_function_capture_closure(njs_vm_t *vm, njs_function_t *function,
 }
 
 
-njs_inline njs_value_t *
-njs_function_closure_value(njs_vm_t *vm, njs_native_frame_t *frame,
-    njs_value_t **scope, njs_index_t index)
-{
-    njs_value_t  *value, *newval;
-
-    value = scope[njs_scope_index_value(index)];
-
-    if (njs_is_value_allocated_on_frame(frame, value)) {
-        newval = njs_mp_alloc(vm->mem_pool, sizeof(njs_value_t));
-        if (njs_slow_path(newval == NULL)) {
-            njs_memory_error(vm);
-            return NULL;
-        }
-
-        *newval = *value;
-        value = newval;
-    }
-
-    if (!njs_is_valid(value)) {
-        value->data.truth = 1;
-    }
-
-    scope[njs_scope_index_value(index)] = value;
-
-    return value;
-}
-
-
-njs_int_t
-njs_function_capture_global_closures(njs_vm_t *vm, njs_function_t *function)
-{
-    uint32_t               n;
-    njs_value_t            *value, **refs, **global;
-    njs_index_t            *indexes, index;
-    njs_native_frame_t     *native;
-    njs_function_lambda_t  *lambda;
-
-    lambda = function->u.lambda;
-
-    if (lambda->nclosures == 0) {
-        return NJS_OK;
-    }
-
-    native = vm->top_frame;
-
-    while (native->previous->function != NULL) {
-        native = native->previous;
-    }
-
-    indexes = lambda->closures;
-    refs = njs_function_closures(function);
-
-    global = vm->levels[NJS_LEVEL_GLOBAL];
-
-    n = lambda->nclosures;
-
-    while (n > 0) {
-        n--;
-
-        index = indexes[n];
-
-        switch (njs_scope_index_type(index)) {
-        case NJS_LEVEL_LOCAL:
-            value = njs_function_closure_value(vm, native, native->local,
-                                               index);
-            break;
-
-        case NJS_LEVEL_GLOBAL:
-            value = njs_function_closure_value(vm, native, global, index);
-            break;
-
-        default:
-            njs_type_error(vm, "unexpected value type for closure \"%uD\"",
-                           njs_scope_index_type(index));
-            return NJS_ERROR;
-        }
-
-        if (njs_slow_path(value == NULL)) {
-            return NJS_ERROR;
-        }
-
-        refs[n] = value;
-    }
-
-    function->closure_copied = 1;
-
-    return NJS_OK;
-}
-
-
 static njs_value_t *
 njs_function_property_prototype_set(njs_vm_t *vm, njs_flathsh_t *hash,
     njs_value_t *prototype)
@@ -1138,7 +1040,6 @@ njs_function_constructor(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
         goto done;
     }
 
-    function->global = 1;
     function->global_this = 1;
     function->args_count = lambda->nargs - lambda->rest_parameters;
 

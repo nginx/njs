@@ -5162,7 +5162,6 @@ njs_generate_function_declaration(njs_vm_t *vm, njs_generator_t *generator,
         return NJS_ERROR;
     }
 
-    function->global = njs_function_scope(var->scope)->type == NJS_SCOPE_GLOBAL;
     function->object.shared = 1;
     function->args_count = lambda->nargs - lambda->rest_parameters;
 
