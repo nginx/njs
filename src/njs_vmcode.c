@@ -93,7 +93,8 @@ njs_vmcode_interpreter(njs_vm_t *vm, u_char *pc, njs_value_t *rval,
     njs_value_t                  *retval, *value1, *value2;
     njs_value_t                  *src, *s1, *s2, dst;
     njs_value_t                  *function, name;
-    njs_value_t                  numeric1, numeric2, primitive1, primitive2;
+    njs_value_t                  numeric1, numeric2, primitive1, primitive2,
+                                 copy;
     njs_frame_t                  *frame;
     njs_jump_off_t               ret;
     njs_vmcode_1addr_t           *put_arg;
@@ -284,6 +285,9 @@ NEXT_LBL;
                 goto error;
             }
 
+            primitive2 = *value1;
+            value1 = &primitive2;
+
             ret = njs_value_to_key(vm, &primitive1, value2);
             if (njs_slow_path(ret != NJS_OK)) {
                 goto error;
@@ -460,31 +464,41 @@ NEXT_LBL;
         pc += try_return->offset;
         NEXT;
 
+#define NJS_PRE_PRIMITIVE(hint)                                               \
+                                                                              \
+        if (njs_slow_path(!njs_is_primitive(value1))) {                       \
+            copy = *value2;                                                   \
+            value2 = &copy;                                                   \
+                                                                              \
+            ret = njs_value_to_primitive(vm, &primitive1, value1, hint);      \
+            if (ret != NJS_OK) {                                              \
+                goto error;                                                   \
+            }                                                                 \
+                                                                              \
+            value1 = &primitive1;                                             \
+        }                                                                     \
+                                                                              \
+        if (njs_slow_path(!njs_is_primitive(value2))) {                       \
+            if (value1 != &primitive1) {                                      \
+                primitive1 = *value1;                                         \
+                value1 = &primitive1;                                         \
+            }                                                                 \
+                                                                              \
+            ret = njs_value_to_primitive(vm, &primitive2, value2, hint);      \
+            if (ret != NJS_OK) {                                              \
+                goto error;                                                   \
+            }                                                                 \
+                                                                              \
+            value2 = &primitive2;                                             \
+        }
+
     CASE (NJS_VMCODE_LESS):
         njs_vmcode_debug_opcode();
 
         njs_vmcode_operand(vm, vmcode->operand3, value2);
         njs_vmcode_operand(vm, vmcode->operand2, value1);
 
-        if (njs_slow_path(!njs_is_primitive(value1))) {
-            ret = njs_value_to_primitive(vm, &primitive1, value1,
-                                         NJS_HINT_NUMBER);
-            if (ret != NJS_OK) {
-                goto error;
-            }
-
-            value1 = &primitive1;
-        }
-
-        if (njs_slow_path(!njs_is_primitive(value2))) {
-            ret = njs_value_to_primitive(vm, &primitive2, value2,
-                                         NJS_HINT_NUMBER);
-            if (ret != NJS_OK) {
-                goto error;
-            }
-
-            value2 = &primitive2;
-        }
+        NJS_PRE_PRIMITIVE(NJS_HINT_NUMBER);
 
         if (njs_slow_path(njs_is_symbol(value1)
                           || njs_is_symbol(value2)))
@@ -507,25 +521,7 @@ NEXT_LBL;
         njs_vmcode_operand(vm, vmcode->operand3, value2);
         njs_vmcode_operand(vm, vmcode->operand2, value1);
 
-        if (njs_slow_path(!njs_is_primitive(value1))) {
-            ret = njs_value_to_primitive(vm, &primitive1, value1,
-                                         NJS_HINT_NUMBER);
-            if (ret != NJS_OK) {
-                goto error;
-            }
-
-            value1 = &primitive1;
-        }
-
-        if (njs_slow_path(!njs_is_primitive(value2))) {
-            ret = njs_value_to_primitive(vm, &primitive2, value2,
-                                         NJS_HINT_NUMBER);
-            if (ret != NJS_OK) {
-                goto error;
-            }
-
-            value2 = &primitive2;
-        }
+        NJS_PRE_PRIMITIVE(NJS_HINT_NUMBER);
 
         if (njs_slow_path(njs_is_symbol(value1)
                           || njs_is_symbol(value2)))
@@ -548,25 +544,7 @@ NEXT_LBL;
         njs_vmcode_operand(vm, vmcode->operand3, value2);
         njs_vmcode_operand(vm, vmcode->operand2, value1);
 
-        if (njs_slow_path(!njs_is_primitive(value1))) {
-            ret = njs_value_to_primitive(vm, &primitive1, value1,
-                                         NJS_HINT_NUMBER);
-            if (ret != NJS_OK) {
-                goto error;
-            }
-
-            value1 = &primitive1;
-        }
-
-        if (njs_slow_path(!njs_is_primitive(value2))) {
-            ret = njs_value_to_primitive(vm, &primitive2, value2,
-                                         NJS_HINT_NUMBER);
-            if (ret != NJS_OK) {
-                goto error;
-            }
-
-            value2 = &primitive2;
-        }
+        NJS_PRE_PRIMITIVE(NJS_HINT_NUMBER);
 
         if (njs_slow_path(njs_is_symbol(value1)
                           || njs_is_symbol(value2)))
@@ -589,25 +567,7 @@ NEXT_LBL;
         njs_vmcode_operand(vm, vmcode->operand3, value2);
         njs_vmcode_operand(vm, vmcode->operand2, value1);
 
-        if (njs_slow_path(!njs_is_primitive(value1))) {
-            ret = njs_value_to_primitive(vm, &primitive1, value1,
-                                         NJS_HINT_NUMBER);
-            if (ret != NJS_OK) {
-                goto error;
-            }
-
-            value1 = &primitive1;
-        }
-
-        if (njs_slow_path(!njs_is_primitive(value2))) {
-            ret = njs_value_to_primitive(vm, &primitive2, value2,
-                                         NJS_HINT_NUMBER);
-            if (ret != NJS_OK) {
-                goto error;
-            }
-
-            value2 = &primitive2;
-        }
+        NJS_PRE_PRIMITIVE(NJS_HINT_NUMBER);
 
         if (njs_slow_path(njs_is_symbol(value1)
                           || njs_is_symbol(value2)))
@@ -630,25 +590,7 @@ NEXT_LBL;
         njs_vmcode_operand(vm, vmcode->operand3, value2);
         njs_vmcode_operand(vm, vmcode->operand2, value1);
 
-        if (njs_slow_path(!njs_is_primitive(value1))) {
-            ret = njs_value_to_primitive(vm, &primitive1, value1,
-                                         NJS_HINT_NONE);
-            if (ret != NJS_OK) {
-                goto error;
-            }
-
-            value1 = &primitive1;
-        }
-
-        if (njs_slow_path(!njs_is_primitive(value2))) {
-            ret = njs_value_to_primitive(vm, &primitive2, value2,
-                                         NJS_HINT_NONE);
-            if (ret != NJS_OK) {
-                goto error;
-            }
-
-            value2 = &primitive2;
-        }
+        NJS_PRE_PRIMITIVE(NJS_HINT_NONE);
 
         if (njs_slow_path(njs_is_symbol(value1)
                           || njs_is_symbol(value2)))
@@ -770,6 +712,9 @@ NEXT_LBL;
 #define NJS_PRE_NUMERIC                                                       \
                                                                               \
         if (njs_slow_path(!njs_is_numeric(value1))) {                         \
+            copy = *value2;                                                   \
+            value2 = &copy;                                                   \
+                                                                              \
             ret = njs_value_to_numeric(vm, value1, &numeric1);                \
             if (njs_slow_path(ret != NJS_OK)) {                               \
                 goto error;                                                   \
@@ -779,6 +724,11 @@ NEXT_LBL;
         }                                                                     \
                                                                               \
         if (njs_slow_path(!njs_is_numeric(value2))) {                         \
+            if (value1 != &numeric1) {                                        \
+                numeric1 = *value1;                                           \
+                value1 = &numeric1;                                           \
+            }                                                                 \
+                                                                              \
             ret = njs_value_to_numeric(vm, value2, &numeric2);                \
             if (njs_slow_path(ret != NJS_OK)) {                               \
                 goto error;                                                   \
@@ -992,6 +942,9 @@ NEXT_LBL;
                 (void) njs_throw_cannot_property(vm, value1, value2, "delete");
                 goto error;
             }
+
+            primitive2 = *value1;
+            value1 = &primitive2;
 
             ret = njs_value_to_key(vm, &primitive1, value2);
             if (njs_slow_path(ret != NJS_OK)) {
@@ -2234,7 +2187,7 @@ njs_vmcode_property_in(njs_vm_t *vm, njs_value_t *value, njs_value_t *key,
     njs_value_t *retval)
 {
     njs_int_t             ret;
-    njs_value_t           primitive;
+    njs_value_t           primitive, object;
     njs_property_query_t  pq;
 
     if (njs_slow_path(njs_is_primitive(value))) {
@@ -2244,6 +2197,9 @@ njs_vmcode_property_in(njs_vm_t *vm, njs_value_t *value, njs_value_t *key,
     }
 
     if (njs_slow_path(!njs_is_index_or_key(key))) {
+        object = *value;
+        value = &object;
+
         ret = njs_value_to_key(vm, &primitive, key);
         if (njs_slow_path(ret != NJS_OK)) {
             return NJS_ERROR;
@@ -2319,6 +2275,8 @@ njs_vmcode_instance_of(njs_vm_t *vm, njs_value_t *object,
     }
 
     if (njs_is_object(object)) {
+        proto = njs_object(object);
+
         ret = njs_value_property(vm, constructor, NJS_ATOM_STRING_prototype,
                                  &value);
 
@@ -2334,7 +2292,6 @@ njs_vmcode_instance_of(njs_vm_t *vm, njs_value_t *object,
             }
 
             prototype = njs_object(&value);
-            proto = njs_object(object);
 
             do {
                 proto = proto->__proto__;
@@ -2450,7 +2407,7 @@ njs_values_equal(njs_vm_t *vm, njs_value_t *val1, njs_value_t *val2)
 {
     njs_int_t    ret;
     njs_bool_t   nv1, nv2;
-    njs_value_t  primitive;
+    njs_value_t  primitive, copy;
     njs_value_t  *hv, *lv;
 
 again:
@@ -2510,13 +2467,15 @@ again:
 
     /* "hv" is an object and "lv" is either a string or a symbol or a numeric. */
 
+    copy = *lv;
+
     ret = njs_value_to_primitive(vm, &primitive, hv, NJS_HINT_NONE);
     if (ret != NJS_OK) {
         return ret;
     }
 
     val1 = &primitive;
-    val2 = lv;
+    val2 = &copy;
 
     goto again;
 }

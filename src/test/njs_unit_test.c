@@ -5060,6 +5060,39 @@ static njs_unit_test_t  njs_test[] =
               "[gp.x, String(go.x)]"),
       njs_str("5,undefined") },
 
+    { njs_str("var x = 1, o = {valueOf() { x = 100; return 2; }}; [x + o, x]"),
+      njs_str("3,100") },
+
+    { njs_str("var x = 1, o = {valueOf() { x = 100; return 2; }}; x += o; x"),
+      njs_str("3") },
+
+    { njs_str("var x = 1, o = {toString() { x = 100; return 'z'; }}; x + [o]"),
+      njs_str("1z") },
+
+    { njs_str("var x = 1, o = {valueOf() { x = 100; return 2; }};"
+              "var r1 = x - o; x = 1; var r2 = x < o; x = 1; var r3 = x == o;"
+              "[r1, r2, r3]"),
+      njs_str("-1,true,false") },
+
+    { njs_str("var o1 = {x: 1}, o2 = {x: 2}, o = o1;"
+              "var k = {toString() { o = o2; return 'x'; }}; o[k]"),
+      njs_str("1") },
+
+    { njs_str("var o1 = {x: 1}, o2 = {x: 2}, o = o1;"
+              "var k = {toString() { o = o2; return 'x'; }};"
+              "delete o[k]; ['x' in o1, 'x' in o2]"),
+      njs_str("false,true") },
+
+    { njs_str("var o1 = {x: 1}, o2 = {}, o = o2;"
+              "var k = {toString() { o = o1; return 'x'; }}; k in o"),
+      njs_str("false") },
+
+    { njs_str("var o = {}, C = () => {};"
+              "Object.defineProperty(C, 'prototype', {"
+              "    get() { o = 1; return {}; }"
+              "}); o instanceof C"),
+      njs_str("false") },
+
     { njs_str("var a = [ 1, 2, 3 ]; a[-1] = 4; a + a[-1]"),
       njs_str("1,2,34") },
 
