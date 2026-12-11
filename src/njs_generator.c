@@ -407,6 +407,9 @@ static njs_int_t njs_generate_statement_name(njs_vm_t *vm,
     njs_generator_t *generator, njs_parser_node_t *node);
 static njs_int_t njs_generate_block_statement(njs_vm_t *vm,
     njs_generator_t *generator, njs_parser_node_t *node);
+static njs_int_t njs_generate_block_instantiation(njs_vm_t *vm,
+    njs_generator_t *generator, njs_parser_scope_t *scope,
+    njs_parser_node_t *node);
 static njs_int_t njs_generate_block_statement_end(njs_vm_t *vm,
     njs_generator_t *generator, njs_parser_node_t *node);
 static njs_int_t njs_generate_children(njs_vm_t *vm, njs_generator_t *generator,
@@ -1679,6 +1682,11 @@ njs_generate_switch_expression(njs_vm_t *vm, njs_generator_t *generator,
     ctx->last = &ctx->patch;
 
     if (swtch->right != NULL) {
+        ret = njs_generate_block_instantiation(vm, generator,
+                                               swtch->right->scope, swtch);
+        if (njs_slow_path(ret != NJS_OK)) {
+            return ret;
+        }
 
         /* The "case" expression. */
 
@@ -3139,6 +3147,19 @@ njs_generate_block_statement(njs_vm_t *vm, njs_generator_t *generator,
         return ret;
     }
 
+    /*
+     * An empty block has no bindings, and a block created for a labelled
+     * empty statement shares the scope of the enclosing statement.
+     */
+
+    if (node->left != NULL) {
+        ret = njs_generate_block_instantiation(vm, generator, node->scope,
+                                               node);
+        if (njs_slow_path(ret != NJS_OK)) {
+            return ret;
+        }
+    }
+
     link = njs_queue_first(&generator->stack);
 
     ret = njs_generate_statement(vm, generator, node);
@@ -3148,6 +3169,32 @@ njs_generate_block_statement(njs_vm_t *vm, njs_generator_t *generator,
 
     return njs_generator_after(vm, generator, link, node,
                                njs_generate_block_statement_end, NULL, 0);
+}
+
+
+static njs_int_t
+njs_generate_block_instantiation(njs_vm_t *vm, njs_generator_t *generator,
+    njs_parser_scope_t *scope, njs_parser_node_t *node)
+{
+    njs_uint_t             n;
+    njs_declaration_t      *declr;
+    njs_vmcode_function_t  *fun;
+
+    if (scope->type != NJS_SCOPE_BLOCK || scope->declarations == NULL) {
+        return NJS_OK;
+    }
+
+    declr = scope->declarations->start;
+
+    for (n = 0; n < scope->declarations->items; n++) {
+        njs_generate_code(generator, njs_vmcode_function_t, fun,
+                          NJS_VMCODE_FUNCTION, node);
+        fun->lambda = declr[n].lambda;
+        fun->async = declr[n].async;
+        fun->retval = declr[n].index;
+    }
+
+    return NJS_OK;
 }
 
 
