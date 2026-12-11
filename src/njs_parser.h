@@ -133,6 +133,7 @@ typedef struct {
 
 typedef struct {
     njs_function_lambda_t           *lambda;
+    njs_parser_node_t               *node;
     njs_index_t                     index;
     njs_bool_t                      async;
 } njs_declaration_t;

@@ -10,7 +10,7 @@
 
 
 static njs_declaration_t *njs_variable_scope_function_add(njs_parser_t *parser,
-    njs_parser_scope_t *scope);
+    njs_parser_scope_t *scope, njs_index_t index);
 static njs_parser_scope_t *njs_variable_scope_find(njs_parser_t *parser,
      njs_parser_scope_t *scope, uintptr_t atom_id, njs_variable_type_t type);
 static njs_variable_t *njs_variable_alloc(njs_vm_t *vm, njs_mp_t *mem_pool,
@@ -71,19 +71,22 @@ njs_variable_function_add(njs_parser_t *parser, njs_parser_scope_t *scope,
 
     njs_atom_to_value(parser->vm, &lambda->name, atom_id);
 
-    declr = njs_variable_scope_function_add(parser, scope);
+    if (var->index == NJS_INDEX_ERROR || var->self) {
+        var->self = 0;
+        var->index = njs_scope_index(root->type, root->items, NJS_LEVEL_LOCAL,
+                                     NJS_VARIABLE_FUNCTION);
+        root->items++;
+    }
+
+    declr = njs_variable_scope_function_add(parser, scope, var->index);
     if (njs_slow_path(declr == NULL)) {
         return NULL;
     }
 
-    var->index = njs_scope_index(root->type, root->items, NJS_LEVEL_LOCAL,
-                                 NJS_VARIABLE_FUNCTION);
-
     declr->lambda = lambda;
+    declr->node = parser->node;
     declr->async = !ctor;
     declr->index = var->index;
-
-    root->items++;
 
     var->type = NJS_VARIABLE_FUNCTION;
 
@@ -92,13 +95,28 @@ njs_variable_function_add(njs_parser_t *parser, njs_parser_scope_t *scope,
 
 
 static njs_declaration_t *
-njs_variable_scope_function_add(njs_parser_t *parser, njs_parser_scope_t *scope)
+njs_variable_scope_function_add(njs_parser_t *parser, njs_parser_scope_t *scope,
+    njs_index_t index)
 {
+    njs_uint_t         n;
+    njs_declaration_t  *declr;
+
     if (scope->declarations == NULL) {
         scope->declarations = njs_arr_create(parser->mem_pool, 1,
                                              sizeof(njs_declaration_t));
         if (njs_slow_path(scope->declarations == NULL)) {
             return NULL;
+        }
+
+    } else {
+        declr = scope->declarations->start;
+
+        for (n = 0; n < scope->declarations->items; n++) {
+            if (declr[n].index == index) {
+                declr[n].node->u.value.data.u.lambda = NULL;
+                njs_mp_free(parser->vm->mem_pool, declr[n].lambda);
+                return &declr[n];
+            }
         }
     }
 

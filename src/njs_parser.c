@@ -7070,9 +7070,11 @@ njs_parser_function_expression_after(njs_parser_t *parser,
         var->type = NJS_VARIABLE_CONST;
     }
 
-    var->index = njs_scope_index(var->scope->type, var->scope->items,
-                                 NJS_LEVEL_LOCAL, var->type);
-    var->scope->items++;
+    if (var->index == 1) {
+        var->index = njs_scope_index(var->scope->type, var->scope->items,
+                                     NJS_LEVEL_LOCAL, var->type);
+        var->scope->items++;
+    }
 
     if (var->self) {
         parser->node->u.value.data.u.lambda->self = var->index;

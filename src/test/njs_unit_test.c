@@ -23352,6 +23352,14 @@ static njs_unit_test_t  njs_shell_test[] =
     { njs_str("var o = { toString: function() { return [1] } }" ENTER
               "o.toString()" ENTER),
       njs_str("[\n 1\n]") },
+
+    { njs_str("function g() { return f(); } function f() { return 1; }" ENTER
+              "function f() { return 2; } g()" ENTER),
+      njs_str("2") },
+
+    { njs_str("var f = 1; function g() { return f(); }" ENTER
+              "function f() { return 2; } g()" ENTER),
+      njs_str("2") },
 };
 
 

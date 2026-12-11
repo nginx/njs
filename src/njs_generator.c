@@ -5134,6 +5134,9 @@ njs_generate_function_declaration(njs_vm_t *vm, njs_generator_t *generator,
     njs_function_lambda_t  *lambda;
 
     lambda = node->u.value.data.u.lambda;
+    if (lambda == NULL) {
+        return njs_generator_stack_pop(vm, generator, NULL);
+    }
 
     njs_string_get(vm, &lambda->name, &name);
 
