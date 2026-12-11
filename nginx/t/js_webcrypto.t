@@ -162,7 +162,7 @@ die "invalid WebCrypto capability response\n"
 
 if ($has_crypto eq 'false') {
 	die "WebCrypto is unavailable in an SSL-enabled CI job\n"
-		if defined $ENV{CI_SSL} && $ENV{CI_SSL} eq 'yes';
+		if defined $ENV{CI_SSL} && $ENV{CI_SSL} ne 'no';
 
 	plan(skip_all => 'njs crypto module not available');
 }
@@ -180,7 +180,17 @@ SKIP: {
 		|| $t->has_module('BoringSSL|AWS-LC');
 
 	like(http_get('/algorithms?algorithm=Ed25519'), qr/SUCCESS/, 'Ed25519');
-	like(http_get('/algorithms?algorithm=X25519'), qr/SUCCESS/, 'X25519');
+
+	SKIP: {
+		skip 'no X25519 in SSL provider', 1
+			if $t->has_feature('openssl:3.0.0')
+			&& !$t->has_module('BoringSSL|AWS-LC')
+			&& system('openssl genpkey -algorithm X25519 '
+				. '>/dev/null 2>&1') != 0;
+
+		like(http_get('/algorithms?algorithm=X25519'), qr/SUCCESS/,
+			'X25519');
+	}
 }
 
 SKIP: {
