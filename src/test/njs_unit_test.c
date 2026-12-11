@@ -5093,6 +5093,15 @@ static njs_unit_test_t  njs_test[] =
               "}); o instanceof C"),
       njs_str("false") },
 
+    { njs_str("var x = 1, o = {get p() { x = 100; return 2; }}; x + o.p"),
+      njs_str("3") },
+
+    { njs_str("var x = 1, o = {get p() { x = 100; return 2; }}; x += o.p; x"),
+      njs_str("3") },
+
+    { njs_str("(function() { var x = 1; return (0, x) + (x = 10); })()"),
+      njs_str("11") },
+
     { njs_str("var a = [ 1, 2, 3 ]; a[-1] = 4; a + a[-1]"),
       njs_str("1,2,34") },
 
