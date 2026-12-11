@@ -71,8 +71,7 @@ njs_variable_function_add(njs_parser_t *parser, njs_parser_scope_t *scope,
 
     njs_atom_to_value(parser->vm, &lambda->name, atom_id);
 
-    if (var->index == NJS_INDEX_ERROR || var->self) {
-        var->self = 0;
+    if (var->index == NJS_INDEX_ERROR) {
         var->index = njs_scope_index(root->type, root->items, NJS_LEVEL_LOCAL,
                                      NJS_VARIABLE_FUNCTION);
         root->items++;
@@ -279,7 +278,25 @@ njs_variable_scope_add(njs_parser_t *parser, njs_parser_scope_t *scope,
     node = njs_rbtree_find(&scope->variables, &var_node.node);
 
     if (node != NULL) {
-        return ((njs_variable_node_t *) node)->variable;
+        var = ((njs_variable_node_t *) node)->variable;
+
+        if (var->self) {
+            var->self = 0;
+            var->type = type;
+
+            if (index == NJS_INDEX_NONE) {
+                root = njs_function_scope(scope);
+                if (njs_slow_path(root == NULL)) {
+                    return NULL;
+                }
+
+                var->index = njs_scope_index(root->type, root->items,
+                                             NJS_LEVEL_LOCAL, type);
+                root->items++;
+            }
+        }
+
+        return var;
     }
 
     mem_pool = (scope == parser->persistent_scope) ? parser->vm->mem_pool

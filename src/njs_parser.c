@@ -5282,11 +5282,6 @@ njs_parser_variable_declaration(njs_parser_t *parser,
         return NJS_ERROR;
     }
 
-    if (var->self) {
-        var->type = parser->var_type;
-        var->self = 0;
-    }
-
     name->token_line = token->line;
 
     parser->node = name;
@@ -7030,7 +7025,8 @@ njs_parser_function_expression(njs_parser_t *parser, njs_lexer_token_t *token,
     }
 
     var = njs_variable_scope_add(parser, parser->scope, parser->scope,
-                                 atom_id, NJS_VARIABLE_FUNCTION, 1);
+                                 atom_id, NJS_VARIABLE_FUNCTION,
+                                 NJS_INDEX_ERROR);
     if (var == NULL) {
         return NJS_ERROR;
     }
@@ -7068,15 +7064,9 @@ njs_parser_function_expression_after(njs_parser_t *parser,
     if (var->self) {
         var->init = 1;
         var->type = NJS_VARIABLE_CONST;
-    }
-
-    if (var->index == 1) {
         var->index = njs_scope_index(var->scope->type, var->scope->items,
-                                     NJS_LEVEL_LOCAL, var->type);
+                                     NJS_LEVEL_LOCAL, NJS_VARIABLE_CONST);
         var->scope->items++;
-    }
-
-    if (var->self) {
         parser->node->u.value.data.u.lambda->self = var->index;
     }
 
@@ -7151,13 +7141,10 @@ njs_parser_formal_parameters(njs_parser_t *parser, njs_lexer_token_t *token,
                                             "Duplicate parameter names");
                     return NJS_DONE;
                 }
-
-                arg->self = 0;
-
-            } else {
-                arg = njs_variable_add(parser, parser->scope,
-                                       token->atom_id, NJS_VARIABLE_VAR);
             }
+
+            arg = njs_variable_add(parser, parser->scope, token->atom_id,
+                                   NJS_VARIABLE_VAR);
 
             if (arg == NULL) {
                 return NJS_ERROR;

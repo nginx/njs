@@ -12847,6 +12847,9 @@ static njs_unit_test_t  njs_test[] =
               "f()"),
       njs_str("undefined") },
 
+    { njs_str("(function f(a, f) { var x = 99; return [a, f, x]; })(10, 20)"),
+      njs_str("10,20,99") },
+
     /* arrow functions. */
 
     { njs_str("()"),
