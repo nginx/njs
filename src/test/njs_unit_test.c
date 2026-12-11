@@ -4910,6 +4910,156 @@ static njs_unit_test_t  njs_test[] =
     { njs_str("var a = [ 1, 2, 3 ]; a[0] + a[1] + a[2]"),
       njs_str("6") },
 
+    { njs_str("(function() {"
+              "    let o = {x: 1}; const p = o;"
+              "    o[(o = {z: 1}, 'w')] = 5;"
+              "    return [JSON.stringify(p), JSON.stringify(o)].join('/');"
+              "})()"),
+      njs_str("{\"x\":1,\"w\":5}/{\"z\":1}") },
+
+    { njs_str("(function() {"
+              "    let o = {x: 1}; const p = o;"
+              "    (0, o)[(o = {z: 1}, 'w')] = 5;"
+              "    return [JSON.stringify(p), JSON.stringify(o)].join('/');"
+              "})()"),
+      njs_str("{\"x\":1,\"w\":5}/{\"z\":1}") },
+
+    { njs_str("(function() {"
+              "    let o = {x: 1}; const p = o;"
+              "    const k = {get x() { o = {z: 1}; return 'w'; }};"
+              "    o[k.x] = 5; return [p.w, o.z];"
+              "})()"),
+      njs_str("5,1") },
+
+    { njs_str("var a = [0, 1, 2, 3], i = 1;"
+              "a[(i = 2, i)] = (i = 0, i); a"),
+      njs_str("0,1,0,3") },
+
+    { njs_str("var a = [0, 1, 2], i = 1;"
+              "a[(i = 2)] = (i = 0, 5); a"),
+      njs_str("0,1,5") },
+
+    { njs_str("var a = [10, 20], i = 0;"
+              "var o = {get p() { i = 1; return 5; }};"
+              "a[i] = o.p; a"),
+      njs_str("5,20") },
+
+    { njs_str("(function() {"
+              "    let o = {}; const p = o;"
+              "    const r = {get x() { o = {}; return 5; }};"
+              "    o.x = r.x; return [p.x, String(o.x)];"
+              "})()"),
+      njs_str("5,undefined") },
+
+    { njs_str("var a = {}, k = 'x';"
+              "a[(0, k)] = (k = 'y', 5); [a.x, String(a.y)]"),
+      njs_str("5,undefined") },
+
+    { njs_str("var a = {}, k = Symbol('x'), p = k;"
+              "a[(0, k)] = (k = Symbol('y'), 5); [a[p], String(a[k])]"),
+      njs_str("5,undefined") },
+
+    { njs_str("(function() {"
+              "    let o = {x: 1}; const p = o;"
+              "    o[(o = {z: 1}, 'x')] += 5; return [p.x, o.z];"
+              "})()"),
+      njs_str("6,1") },
+
+    { njs_str("(function() {"
+              "    let o = {x: 0}; const p = o;"
+              "    o[(o = {z: 1}, 'x')] ||= 5; return [p.x, o.z];"
+              "})()"),
+      njs_str("5,1") },
+
+    { njs_str("(function() {"
+              "    let o = {x: 1}; const p = o;"
+              "    o[(o = {z: 1}, 'x')]++; return [p.x, o.z];"
+              "})()"),
+      njs_str("2,1") },
+
+    { njs_str("(function() {"
+              "    let o; const p = {"
+              "        get x() { o = {z: 1}; return 1; },"
+              "        set x(v) { this.y = v; }"
+              "    };"
+              "    o = p; o.x += 2; return [p.y, o.z];"
+              "})()"),
+      njs_str("3,1") },
+
+    { njs_str("(function() {"
+              "    let o; const p = {"
+              "        get x() { o = {z: 1}; return 0; },"
+              "        set x(v) { this.y = v; }"
+              "    };"
+              "    o = p; o.x ||= 5; return [p.y, o.z];"
+              "})()"),
+      njs_str("5,1") },
+
+    { njs_str("(function() {"
+              "    let o; const p = {"
+              "        get x() { o = {z: 1}; return 1; },"
+              "        set x(v) { this.y = v; }"
+              "    };"
+              "    o = p; let v = o.x++; return [v, p.y, o.z];"
+              "})()"),
+      njs_str("1,2,1") },
+
+    { njs_str("(function() {"
+              "    let o; const p = {"
+              "        x: {valueOf() { o = {z: 1}; return 1; }}"
+              "    };"
+              "    o = p; o.x++; return [p.x, String(o.x)];"
+              "})()"),
+      njs_str("2,undefined") },
+
+    { njs_str("(function() {"
+              "    let o = {x: 1}; const p = o;"
+              "    const k = {toString() { o = {z: 1}; return 'x'; }};"
+              "    o[k] += 2; return [p.x, o.z];"
+              "})()"),
+      njs_str("3,1") },
+
+    { njs_str("var a = {}, log = [];"
+              "var k = {toString() { log.push('key'); return 'x'; }};"
+              "a[k] = (log.push('rhs'), 5); [log.join(), a.x]"),
+      njs_str("rhs,key,5") },
+
+    { njs_str("const a = {}, k = 'x'; a[k] = 5; a.x"),
+      njs_str("5") },
+
+    { njs_str("(function() {"
+              "    let o = {x: 1}; const p = o;"
+              "    function f() { o = {z: 1}; return 'w'; }"
+              "    o[f()] = 5; return [p.w, String(o.w)];"
+              "})()"),
+      njs_str("5,undefined") },
+
+    { njs_str("(function() {"
+              "    let o = {}; const p = o;"
+              "    o.x = (() => { o = {}; return 5; })();"
+              "    return [p.x, String(o.x)];"
+              "})()"),
+      njs_str("5,undefined") },
+
+    { njs_str("(function() {"
+              "    let o = {x: 1}; const p = o;"
+              "    const s = {set v(x) { o = {z: 1}; }};"
+              "    o[(s.v = 1, 'w')] = 5; return [p.w, String(o.w)];"
+              "})()"),
+      njs_str("5,undefined") },
+
+    { njs_str("(function() {"
+              "    let o = {x: 1}; const p = o; let n = 0;"
+              "    o[(n += {valueOf() { o = {z: 1}; return 1; }}, 'w')] = 5;"
+              "    return [p.w, String(o.w)];"
+              "})()"),
+      njs_str("5,undefined") },
+
+    { njs_str("var go = {}, gp = go;"
+              "go.x = new Function('go = {}; return 5')();"
+              "[gp.x, String(go.x)]"),
+      njs_str("5,undefined") },
+
     { njs_str("var a = [ 1, 2, 3 ]; a[-1] = 4; a + a[-1]"),
       njs_str("1,2,34") },
 
