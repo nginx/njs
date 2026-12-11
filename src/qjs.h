@@ -45,8 +45,20 @@ enum {
     QJS_CORE_CLASS_ID_XML_DOC,
     QJS_CORE_CLASS_ID_XML_NODE,
     QJS_CORE_CLASS_ID_XML_ATTR,
+    QJS_CORE_CLASS_ID_CONTINUATION,
     QJS_CORE_CLASS_ID_LAST,
 };
+
+
+#define QJS_NJS_HOOK_EXIT          0
+#define QJS_NJS_HOOK_MAX           1
+
+
+typedef struct {
+    void                           *data;
+    void                           *external;
+    JSValue                         hooks[QJS_NJS_HOOK_MAX];
+} qjs_continuation_t;
 
 
 typedef JSModuleDef *(*qjs_addon_init_pt)(JSContext *ctx, const char *name);
@@ -63,6 +75,11 @@ typedef struct {
 JSContext *qjs_new_context(JSRuntime *rt, qjs_module_t **addons);
 JSValue qjs_call_exit_hook(JSContext *ctx);
 void qjs_clear_hooks(JSContext *ctx);
+#ifdef NJS_HAVE_QUICKJS_CONTINUATION_DATA
+JSValue qjs_continuation_create(JSContext *ctx, void *data, void *external);
+qjs_continuation_t *qjs_continuation_get(JSContext *ctx);
+void qjs_continuation_detach(JSContext *ctx, JSValueConst val);
+#endif
 void *qjs_chb_ctx_alloc(void *ctx, size_t size);
 void qjs_chb_ctx_free(void *ctx, void *p);
 void *qjs_chb_rt_alloc(void *rt, size_t size);
