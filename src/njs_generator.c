@@ -12,6 +12,7 @@
 
 #define NJS_FUNCTION_MAX_DEPTH  128
 #define NJS_PRESERVATION_MAX_DEPTH  128
+#define NJS_PRESERVATION_MAX_NODES  128
 
 
 typedef struct njs_generator_patch_s   njs_generator_patch_t;
@@ -424,12 +425,18 @@ static njs_int_t njs_generate_global_property_set(njs_vm_t *vm,
 static njs_int_t njs_generate_property_lvalue(njs_vm_t *vm,
     njs_generator_t *generator, njs_parser_node_t *node,
     njs_generator_state_func_t after, void *ctx, size_t ctx_size);
-static njs_int_t njs_generate_preserve_property_lvalue(njs_vm_t *vm,
-    njs_generator_t *generator, njs_parser_node_t *lvalue,
-    njs_parser_node_t *expr);
+static njs_int_t njs_generate_property_lvalue_object(njs_vm_t *vm,
+    njs_generator_t *generator, njs_parser_node_t *node);
+static njs_int_t njs_generate_preserve_value(njs_vm_t *vm,
+    njs_generator_t *generator, njs_parser_node_t *node,
+    njs_parser_node_t *expr, njs_bool_t effects);
+static njs_bool_t njs_generate_expr_rebinds(njs_vm_t *vm,
+    njs_parser_node_t *root, njs_variable_t *var, njs_bool_t escapes);
+static njs_bool_t njs_generate_node_may_run_code(njs_vm_t *vm,
+    njs_parser_node_t *node);
 static njs_int_t njs_generate_read_property_assignment(njs_vm_t *vm,
     njs_generator_t *generator, njs_parser_node_t *node,
-    njs_parser_node_t *expr, njs_index_t *prop_index);
+    njs_index_t *prop_index);
 static njs_index_t njs_generate_property_index(njs_vm_t *vm,
     njs_generator_t *generator, njs_parser_node_t *node,
     njs_parser_node_t *object, njs_parser_node_t *property);
@@ -3286,64 +3293,190 @@ njs_generate_property_lvalue(njs_vm_t *vm, njs_generator_t *generator,
         return ret;
     }
 
-    /* Property. */
-
     return njs_generator_after(vm, generator,
                                njs_queue_first(&generator->stack),
-                               lvalue->right, njs_generate, NULL, 0);
+                               lvalue, njs_generate_property_lvalue_object,
+                               NULL, 0);
 }
 
 
 static njs_int_t
-njs_generate_preserve_property_lvalue(njs_vm_t *vm,
-    njs_generator_t *generator, njs_parser_node_t *lvalue,
-    njs_parser_node_t *expr)
+njs_generate_property_lvalue_object(njs_vm_t *vm, njs_generator_t *generator,
+    njs_parser_node_t *node)
 {
-    njs_index_t        index, src;
-    njs_parser_node_t  *object, *property;
-    njs_vmcode_move_t  *move;
+    njs_int_t  ret;
 
-    if (!njs_slow_path(njs_generate_expr_requires_preservation(expr))) {
-        return NJS_OK;
+    ret = njs_generate_preserve_value(vm, generator, node->left, node->right,
+                                      0);
+    if (njs_slow_path(ret != NJS_OK)) {
+        return ret;
     }
 
-    object = lvalue->left;
-    property = lvalue->right;
-
-    /*
-     * Preserve object and property values stored in variables in a case
-     * if the variables can be changed by side effects in expression.
-     */
-    if (object->token_type == NJS_TOKEN_NAME) {
-        src = object->index;
-
-        index = njs_generate_node_temp_index_get(vm, generator, object);
-        if (njs_slow_path(index == NJS_INDEX_ERROR)) {
-            return NJS_ERROR;
-        }
-
-        njs_generate_code_move(generator, move, index, src, object);
-    }
-
-    if (property->token_type == NJS_TOKEN_NAME) {
-        src = property->index;
-
-        index = njs_generate_node_temp_index_get(vm, generator, property);
-        if (njs_slow_path(index == NJS_INDEX_ERROR)) {
-            return NJS_ERROR;
-        }
-
-        njs_generate_code_move(generator, move, index, src, property);
-    }
+    njs_generator_next(generator, njs_generate, node->right);
 
     return NJS_OK;
 }
 
 
 static njs_int_t
+njs_generate_preserve_value(njs_vm_t *vm, njs_generator_t *generator,
+    njs_parser_node_t *node, njs_parser_node_t *expr, njs_bool_t effects)
+{
+    njs_bool_t         escapes;
+    njs_variable_t     *var;
+    njs_parser_node_t  *alias;
+
+    alias = njs_generate_mutable_slot_alias(node);
+    if (alias == NULL) {
+        return NJS_OK;
+    }
+
+    var = njs_variable_resolve(vm, alias);
+
+    /*
+     * Any user code can rebind a captured or a global binding; a local one
+     * is rebound only by its own assignments.
+     */
+    escapes = var == NULL
+              || var->closure
+              || njs_scope_index_type(alias->index) == NJS_LEVEL_GLOBAL;
+
+    if ((effects && escapes)
+        || njs_generate_expr_rebinds(vm, expr, var, escapes))
+    {
+        return njs_generate_capture_stable_value(vm, generator, node);
+    }
+
+    return NJS_OK;
+}
+
+
+static njs_bool_t
+njs_generate_expr_rebinds(njs_vm_t *vm, njs_parser_node_t *root,
+    njs_variable_t *var, njs_bool_t escapes)
+{
+    uint32_t                 i;
+    njs_uint_t               sp, budget;
+    njs_parser_node_t        *node, *stack[32];
+    njs_parser_array_item_t  *item;
+
+    if (root == NULL) {
+        return 0;
+    }
+
+    sp = 0;
+    budget = NJS_PRESERVATION_MAX_NODES;
+    stack[sp++] = root;
+
+    while (sp != 0) {
+        node = stack[--sp];
+
+        if (node->token_type == NJS_TOKEN_FUNCTION_EXPRESSION
+            || node->token_type == NJS_TOKEN_ASYNC_FUNCTION_EXPRESSION
+            || node->token_type == NJS_TOKEN_FUNCTION
+            || node->token_type == NJS_TOKEN_ASYNC_FUNCTION)
+        {
+            /* A function body does not run when the function is created. */
+            continue;
+        }
+
+        if (budget-- == 0
+            || (node->token_type >= NJS_TOKEN_ASSIGNMENT
+                && node->token_type <= NJS_TOKEN_LAST_ASSIGNMENT
+                && node->left->token_type == NJS_TOKEN_NAME
+                && njs_variable_resolve(vm, node->left) == var)
+            || (escapes && njs_generate_node_may_run_code(vm, node)))
+        {
+            return 1;
+        }
+
+        if (node->token_type == NJS_TOKEN_ARRAY
+            && node->u.array.items != NULL)
+        {
+            i = node->u.array.items->items;
+
+            if (i > njs_nitems(stack) - sp) {
+                return 1;
+            }
+
+            while (i != 0) {
+                item = njs_arr_item(node->u.array.items, --i);
+                stack[sp++] = item->value;
+            }
+        }
+
+        if (node->right != NULL) {
+            if (sp == njs_nitems(stack)) {
+                return 1;
+            }
+
+            stack[sp++] = node->right;
+        }
+
+        if (node->left != NULL) {
+            if (sp == njs_nitems(stack)) {
+                return 1;
+            }
+
+            stack[sp++] = node->left;
+        }
+    }
+
+    return 0;
+}
+
+
+static njs_bool_t
+njs_generate_node_may_run_code(njs_vm_t *vm, njs_parser_node_t *node)
+{
+    /* Unlisted tokens are assumed to run user code. */
+
+    switch (node->token_type) {
+    case NJS_TOKEN_NULL:
+    case NJS_TOKEN_NUMBER:
+    case NJS_TOKEN_TRUE:
+    case NJS_TOKEN_UNDEFINED:
+    case NJS_TOKEN_FALSE:
+    case NJS_TOKEN_STRING:
+    case NJS_TOKEN_REGEXP:
+    case NJS_TOKEN_THIS:
+    case NJS_TOKEN_ARGUMENTS:
+    case NJS_TOKEN_OBJECT:
+    case NJS_TOKEN_OBJECT_VALUE:
+    case NJS_TOKEN_PROPERTY_GETTER:
+    case NJS_TOKEN_PROPERTY_SETTER:
+    case NJS_TOKEN_COMMA:
+    case NJS_TOKEN_CONDITIONAL:
+    case NJS_TOKEN_BRANCHING:
+    case NJS_TOKEN_LOGICAL_AND:
+    case NJS_TOKEN_LOGICAL_OR:
+    case NJS_TOKEN_COALESCE:
+    case NJS_TOKEN_LOGICAL_NOT:
+    case NJS_TOKEN_TYPEOF:
+    case NJS_TOKEN_VOID:
+    case NJS_TOKEN_STRICT_EQUAL:
+    case NJS_TOKEN_STRICT_NOT_EQUAL:
+        return 0;
+
+    case NJS_TOKEN_ARRAY:
+        /* A flat array holds template substitutions converted to strings. */
+        return node->array_flat;
+
+    case NJS_TOKEN_NAME:
+    case NJS_TOKEN_EVAL:
+        /* An unresolved name may invoke a global accessor. */
+        return njs_variable_resolve(vm, node) == NULL;
+
+    default:
+        return 1;
+    }
+}
+
+
+static njs_int_t
 njs_generate_read_property_assignment(njs_vm_t *vm,
     njs_generator_t *generator, njs_parser_node_t *node,
-    njs_parser_node_t *expr, njs_index_t *prop_index)
+    njs_index_t *prop_index)
 {
     njs_int_t          ret;
     njs_index_t        index;
@@ -3353,7 +3486,9 @@ njs_generate_read_property_assignment(njs_vm_t *vm,
     object = lvalue->left;
     property = lvalue->right;
 
-    ret = njs_generate_preserve_property_lvalue(vm, generator, lvalue, expr);
+    /* Reading and converting the value may run user code before the store. */
+
+    ret = njs_generate_preserve_value(vm, generator, object, node->right, 1);
     if (njs_slow_path(ret != NJS_OK)) {
         return ret;
     }
@@ -3562,8 +3697,15 @@ njs_generate_assignment_prop(njs_vm_t *vm, njs_generator_t *generator,
     njs_parser_node_t  *expr;
 
     expr = node->right;
-    ret = njs_generate_preserve_property_lvalue(vm, generator, node->left,
-                                                expr);
+
+    ret = njs_generate_preserve_value(vm, generator, node->left->left, expr,
+                                      0);
+    if (njs_slow_path(ret != NJS_OK)) {
+        return ret;
+    }
+
+    ret = njs_generate_preserve_value(vm, generator, node->left->right, expr,
+                                      0);
     if (njs_slow_path(ret != NJS_OK)) {
         return ret;
     }
@@ -3781,7 +3923,7 @@ njs_generate_operation_assignment_prop(njs_vm_t *vm, njs_generator_t *generator,
     njs_index_t  prop_index;
 
     ret = njs_generate_read_property_assignment(vm, generator, node,
-                                                node->right, &prop_index);
+                                                &prop_index);
     if (njs_slow_path(ret != NJS_OK)) {
         return ret;
     }
@@ -3886,22 +4028,9 @@ njs_generate_logical_assignment(njs_vm_t *vm, njs_generator_t *generator,
         return NJS_ERROR;
     }
 
-    /* Object. */
-
-    njs_generator_next(generator, njs_generate, lvalue->left);
-
-    ret = njs_generator_after(vm, generator,
-                              njs_queue_first(&generator->stack), node,
-                              njs_generate_logical_assignment_prop, NULL, 0);
-    if (njs_slow_path(ret != NJS_OK)) {
-        return ret;
-    }
-
-    /* Property. */
-
-    return njs_generator_after(vm, generator,
-                               njs_queue_first(&generator->stack),
-                               lvalue->right, njs_generate, NULL, 0);
+    return njs_generate_property_lvalue(vm, generator, node,
+                                        njs_generate_logical_assignment_prop,
+                                        NULL, 0);
 }
 
 
@@ -3913,7 +4042,7 @@ njs_generate_logical_assignment_prop(njs_vm_t *vm, njs_generator_t *generator,
     njs_generator_log_assign_ctx_t  ctx;
 
     ret = njs_generate_read_property_assignment(vm, generator, node,
-                                                node->right, &ctx.prop_index);
+                                                &ctx.prop_index);
     if (njs_slow_path(ret != NJS_OK)) {
         return ret;
     }
@@ -4799,6 +4928,13 @@ njs_generate_inc_dec_operation_prop(njs_vm_t *vm, njs_generator_t *generator,
     njs_vmcode_prop_set_t  *prop_set;
 
     lvalue = node->left;
+
+    /* Reading and converting the value may run user code before the store. */
+
+    ret = njs_generate_preserve_value(vm, generator, lvalue->left, NULL, 1);
+    if (njs_slow_path(ret != NJS_OK)) {
+        return ret;
+    }
 
     if (node->dest != NULL) {
         dest_index = node->dest->index;
