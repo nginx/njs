@@ -60,6 +60,13 @@ njs_scope_index_var(njs_index_t index)
 }
 
 
+njs_inline njs_index_t
+njs_scope_index_var_set(njs_index_t index, njs_variable_type_t type)
+{
+    return (index & ~NJS_SCOPE_VAR_MASK) | type;
+}
+
+
 njs_inline njs_level_type_t
 njs_scope_index_type(njs_index_t index)
 {
