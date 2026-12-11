@@ -5131,41 +5131,16 @@ njs_generate_function_declaration(njs_vm_t *vm, njs_generator_t *generator,
 {
     njs_int_t              ret;
     njs_str_t              name;
-    njs_bool_t             async;
-    njs_variable_t         *var;
-    njs_function_t         *function;
     njs_function_lambda_t  *lambda;
 
-    var = njs_variable_reference(vm, generator->mem_pool, node);
-    if (njs_slow_path(var == NULL)) {
-        ret = njs_generate_reference_error(vm, generator, node);
-        if (njs_slow_path(ret != NJS_OK)) {
-            return ret;
-        }
+    lambda = node->u.value.data.u.lambda;
 
-        return njs_generator_stack_pop(vm, generator, NULL);
-    }
-
-    lambda = njs_variable_lambda(var);
-
-    njs_atom_to_value(vm, &lambda->name, node->u.atom_id);
     njs_string_get(vm, &lambda->name, &name);
 
     ret = njs_generate_function_scope(vm, generator, lambda, node, &name);
     if (njs_slow_path(ret != NJS_OK)) {
         return ret;
     }
-
-    async = (node->token_type == NJS_TOKEN_ASYNC_FUNCTION_DECLARATION);
-    function = njs_function_alloc(vm, lambda, async);
-    if (njs_slow_path(function == NULL)) {
-        return NJS_ERROR;
-    }
-
-    function->object.shared = 1;
-    function->args_count = lambda->nargs - lambda->rest_parameters;
-
-    njs_set_function(&var->value, function);
 
     return njs_generator_stack_pop(vm, generator, NULL);
 }

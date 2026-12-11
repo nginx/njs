@@ -34,7 +34,7 @@ njs_variable_add(njs_parser_t *parser, njs_parser_scope_t *scope,
 }
 
 
-njs_variable_t *
+njs_function_lambda_t *
 njs_variable_function_add(njs_parser_t *parser, njs_parser_scope_t *scope,
     uintptr_t atom_id)
 {
@@ -69,8 +69,7 @@ njs_variable_function_add(njs_parser_t *parser, njs_parser_scope_t *scope,
         return NULL;
     }
 
-    njs_set_invalid(&var->value);
-    var->value.data.u.lambda = lambda;
+    njs_atom_to_value(parser->vm, &lambda->name, atom_id);
 
     declr = njs_variable_scope_function_add(parser, scope);
     if (njs_slow_path(declr == NULL)) {
@@ -88,7 +87,7 @@ njs_variable_function_add(njs_parser_t *parser, njs_parser_scope_t *scope,
 
     var->type = NJS_VARIABLE_FUNCTION;
 
-    return var;
+    return lambda;
 }
 
 

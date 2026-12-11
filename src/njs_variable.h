@@ -32,7 +32,6 @@ typedef struct {
     njs_parser_scope_t    *original;
 
     njs_index_t           index;
-    njs_value_t           value;
 } njs_variable_t;
 
 
@@ -58,7 +57,7 @@ typedef struct {
 
 njs_variable_t *njs_variable_add(njs_parser_t *parser,
     njs_parser_scope_t *scope, uintptr_t atom_id, njs_variable_type_t type);
-njs_variable_t *njs_variable_function_add(njs_parser_t *parser,
+njs_function_lambda_t *njs_variable_function_add(njs_parser_t *parser,
     njs_parser_scope_t *scope, uintptr_t atom_id);
 njs_int_t njs_label_add(njs_parser_t *parser, uintptr_t atom_id);
 njs_bool_t njs_label_find(njs_parser_t *parser, uintptr_t atom_id);
@@ -84,17 +83,6 @@ njs_variable_node_alloc(njs_mp_t *mem_pool, njs_variable_t *var, uintptr_t key)
     }
 
     return node;
-}
-
-njs_inline njs_function_lambda_t *
-njs_variable_lambda(njs_variable_t * var)
-{
-    if (njs_is_function(&var->value)) {
-        /* may be set by generator in njs_generate_function_declaration(). */
-        return njs_function(&var->value)->u.lambda;
-    }
-
-    return var->value.data.u.lambda;
 }
 
 

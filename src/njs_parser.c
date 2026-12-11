@@ -407,8 +407,6 @@ static njs_int_t njs_parser_debugger_statement(njs_parser_t *parser,
 
 static njs_int_t njs_parser_function_declaration(njs_parser_t *parser,
     njs_lexer_token_t *token, njs_queue_link_t *current);
-static njs_int_t njs_parser_function_declaration_after(njs_parser_t *parser,
-    njs_lexer_token_t *token, njs_queue_link_t *current);
 static njs_int_t njs_parser_function_parse(njs_parser_t *parser,
     njs_lexer_token_t *token, njs_queue_link_t *current);
 static njs_int_t njs_parser_function_expression(njs_parser_t *parser,
@@ -6918,11 +6916,11 @@ static njs_int_t
 njs_parser_function_declaration(njs_parser_t *parser, njs_lexer_token_t *token,
     njs_queue_link_t *current)
 {
-    njs_int_t          ret;
-    uintptr_t          atom_id;
-    njs_bool_t         async;
-    njs_variable_t     *var;
-    njs_parser_node_t  *node;
+    njs_int_t              ret;
+    uintptr_t              atom_id;
+    njs_bool_t             async;
+    njs_parser_node_t      *node;
+    njs_function_lambda_t  *lambda;
 
     if (!njs_lexer_token_is_binding_identifier(token)) {
         return njs_parser_failed(parser);
@@ -6950,15 +6948,12 @@ njs_parser_function_declaration(njs_parser_t *parser, njs_lexer_token_t *token,
 
     njs_lexer_consume_token(parser->lexer, 1);
 
-    var = njs_variable_function_add(parser, parser->scope, atom_id);
-    if (var == NULL) {
+    lambda = njs_variable_function_add(parser, parser->scope, atom_id);
+    if (lambda == NULL) {
         return NJS_ERROR;
     }
 
-    node->u.value.data.u.lambda = njs_variable_lambda(var);
-
-    node->left = (njs_parser_node_t *) atom_id;
-
+    node->u.value.data.u.lambda = lambda;
     parser->node = node;
 
     ret = njs_parser_scope_begin(parser, NJS_SCOPE_FUNCTION, 1);
@@ -6971,31 +6966,7 @@ njs_parser_function_declaration(njs_parser_t *parser, njs_lexer_token_t *token,
 
     njs_parser_next(parser, njs_parser_function_parse);
 
-    return njs_parser_after(parser, current, node, 1,
-                            njs_parser_function_declaration_after);
-}
-
-
-static njs_int_t
-njs_parser_function_declaration_after(njs_parser_t *parser,
-    njs_lexer_token_t *token, njs_queue_link_t *current)
-{
-    njs_int_t  ret;
-    uintptr_t  atom_id;
-
-    atom_id = (uint32_t) (uintptr_t) parser->node->left;
-
-    parser->node->left = NULL;
-
-    njs_value_null_set(&parser->node->u.value);
-
-    ret = njs_parser_variable_reference(parser, parser->scope, parser->node,
-                                        atom_id);
-    if (ret != NJS_OK) {
-        return NJS_ERROR;
-    }
-
-    return njs_parser_stack_pop(parser);
+    return NJS_OK;
 }
 
 
