@@ -483,8 +483,6 @@ static njs_int_t njs_generate_array(njs_vm_t *vm, njs_generator_t *generator,
     njs_parser_node_t *node);
 static njs_int_t njs_generate_array_item(njs_vm_t *vm,
     njs_generator_t *generator, njs_parser_node_t *node);
-static njs_int_t njs_generate_function_expression(njs_vm_t *vm,
-    njs_generator_t *generator, njs_parser_node_t *node);
 static njs_int_t njs_generate_function(njs_vm_t *vm, njs_generator_t *generator,
     njs_parser_node_t *node);
 static njs_int_t njs_generate_regexp(njs_vm_t *vm, njs_generator_t *generator,
@@ -986,12 +984,10 @@ njs_generate(njs_vm_t *vm, njs_generator_t *generator, njs_parser_node_t *node)
     case NJS_TOKEN_ARRAY:
         return njs_generate_array(vm, generator, node);
 
-    case NJS_TOKEN_FUNCTION_EXPRESSION:
-    case NJS_TOKEN_ASYNC_FUNCTION_EXPRESSION:
-        return njs_generate_function_expression(vm, generator, node);
-
     case NJS_TOKEN_FUNCTION:
     case NJS_TOKEN_ASYNC_FUNCTION:
+    case NJS_TOKEN_FUNCTION_EXPRESSION:
+    case NJS_TOKEN_ASYNC_FUNCTION_EXPRESSION:
         return njs_generate_function(vm, generator, node);
 
     case NJS_TOKEN_REGEXP:
@@ -4378,28 +4374,16 @@ njs_generate_array_item(njs_vm_t *vm, njs_generator_t *generator,
 
 
 static njs_int_t
-njs_generate_function_expression(njs_vm_t *vm, njs_generator_t *generator,
+njs_generate_function(njs_vm_t *vm, njs_generator_t *generator,
     njs_parser_node_t *node)
 {
     njs_int_t              ret;
     njs_str_t              name;
-    njs_variable_t         *var;
     njs_function_lambda_t  *lambda;
     njs_vmcode_function_t  *function;
 
-    var = njs_variable_reference(vm, generator->mem_pool, node->left);
-    if (njs_slow_path(var == NULL)) {
-        ret = njs_generate_reference_error(vm, generator, node->left);
-        if (njs_slow_path(ret != NJS_OK)) {
-            return ret;
-        }
-
-        return njs_generator_stack_pop(vm, generator, NULL);
-    }
-
     lambda = node->u.value.data.u.lambda;
 
-    njs_atom_to_value(vm, &lambda->name, var->atom_id);
     njs_string_get(vm, &lambda->name, &name);
 
     ret = njs_generate_function_scope(vm, generator, lambda, node, &name);
@@ -4410,39 +4394,9 @@ njs_generate_function_expression(njs_vm_t *vm, njs_generator_t *generator,
     njs_generate_code(generator, njs_vmcode_function_t, function,
                       NJS_VMCODE_FUNCTION, node);
     function->lambda = lambda;
-    function->async = (node->token_type == NJS_TOKEN_ASYNC_FUNCTION_EXPRESSION);
-
-    node->index = njs_generate_object_dest_index(vm, generator, node);
-    if (njs_slow_path(node->index == NJS_INDEX_ERROR)) {
-        return NJS_ERROR;
-    }
-
-    function->retval = node->index;
-
-    return njs_generator_stack_pop(vm, generator, NULL);
-}
-
-
-static njs_int_t
-njs_generate_function(njs_vm_t *vm, njs_generator_t *generator,
-    njs_parser_node_t *node)
-{
-    njs_int_t              ret;
-    njs_function_lambda_t  *lambda;
-    njs_vmcode_function_t  *function;
-
-    lambda = node->u.value.data.u.lambda;
-
-    ret = njs_generate_function_scope(vm, generator, lambda, node,
-                                      &njs_entry_empty);
-    if (njs_slow_path(ret != NJS_OK)) {
-        return ret;
-    }
-
-    njs_generate_code(generator, njs_vmcode_function_t, function,
-                      NJS_VMCODE_FUNCTION, node);
-    function->lambda = lambda;
-    function->async = (node->token_type == NJS_TOKEN_ASYNC_FUNCTION);
+    function->async = (node->token_type == NJS_TOKEN_ASYNC_FUNCTION
+                       || node->token_type
+                          == NJS_TOKEN_ASYNC_FUNCTION_EXPRESSION);
 
     node->index = njs_generate_object_dest_index(vm, generator, node);
     if (njs_slow_path(node->index == NJS_INDEX_ERROR)) {

@@ -134,6 +134,7 @@ njs_function_lambda_alloc(njs_vm_t *vm, uint8_t ctor)
 
     if (njs_fast_path(lambda != NULL)) {
         lambda->ctor = ctor;
+        njs_atom_to_value(vm, &lambda->name, NJS_ATOM_STRING_empty);
     }
 
     return lambda;

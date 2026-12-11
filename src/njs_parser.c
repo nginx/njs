@@ -6997,7 +6997,7 @@ njs_parser_function_expression(njs_parser_t *parser, njs_lexer_token_t *token,
     async = (parser->node->token_type == NJS_TOKEN_ASYNC_FUNCTION_EXPRESSION);
     parser->scope->async = async;
 
-    var = NULL;
+    atom_id = NJS_ATOM_STRING_empty;
 
     if (njs_lexer_token_is_binding_identifier(token)) {
         atom_id = token->atom_id;
@@ -7008,9 +7008,6 @@ njs_parser_function_expression(njs_parser_t *parser, njs_lexer_token_t *token,
         if (token == NULL) {
             return NJS_ERROR;
         }
-
-    } else {
-        atom_id = NJS_ATOM_STRING_empty;
     }
 
     if (token->type != NJS_TOKEN_OPEN_PARENTHESIS) {
@@ -7018,26 +7015,6 @@ njs_parser_function_expression(njs_parser_t *parser, njs_lexer_token_t *token,
     }
 
     njs_lexer_consume_token(parser->lexer, 1);
-
-    parser->node->left = njs_parser_node_new(parser, NJS_TOKEN_NAME);
-    if (parser->node->left == NULL) {
-        return NJS_ERROR;
-    }
-
-    var = njs_variable_scope_add(parser, parser->scope, parser->scope,
-                                 atom_id, NJS_VARIABLE_FUNCTION,
-                                 NJS_INDEX_ERROR);
-    if (var == NULL) {
-        return NJS_ERROR;
-    }
-
-    var->self = 1;
-
-    ret = njs_parser_variable_reference(parser, parser->scope,
-                                        parser->node->left, atom_id);
-    if (ret != NJS_OK) {
-        return NJS_ERROR;
-    }
 
     lambda = njs_function_lambda_alloc(parser->vm, !async);
     if (lambda == NULL) {
@@ -7047,6 +7024,21 @@ njs_parser_function_expression(njs_parser_t *parser, njs_lexer_token_t *token,
     parser->node->u.value.data.u.lambda = lambda;
 
     njs_parser_next(parser, njs_parser_function_parse);
+
+    if (atom_id == NJS_ATOM_STRING_empty) {
+        return NJS_OK;
+    }
+
+    njs_atom_to_value(parser->vm, &lambda->name, atom_id);
+
+    var = njs_variable_scope_add(parser, parser->scope, parser->scope,
+                                 atom_id, NJS_VARIABLE_FUNCTION,
+                                 NJS_INDEX_ERROR);
+    if (var == NULL) {
+        return NJS_ERROR;
+    }
+
+    var->self = 1;
 
     return njs_parser_after(parser, current, var, 1,
                             njs_parser_function_expression_after);
@@ -7207,8 +7199,8 @@ njs_parser_arrow_function(njs_parser_t *parser, njs_lexer_token_t *token,
 {
     njs_int_t              ret;
     njs_bool_t             async;
-    njs_variable_t         *arg, *var;
-    njs_parser_node_t      *node, *name;
+    njs_variable_t         *arg;
+    njs_parser_node_t      *node;
     njs_function_lambda_t  *lambda;
 
     if (token->type == NJS_TOKEN_ASYNC) {
@@ -7241,28 +7233,6 @@ njs_parser_arrow_function(njs_parser_t *parser, njs_lexer_token_t *token,
 
     parser->scope->async = async;
 
-    name = njs_parser_node_new(parser, NJS_TOKEN_NAME);
-    if (name == NULL) {
-        return NJS_ERROR;
-    }
-
-    node->left = name;
-
-    var = njs_variable_scope_add(parser, parser->scope, parser->scope,
-                                 NJS_ATOM_STRING_empty, NJS_VARIABLE_FUNCTION,
-                                 1);
-    if (var == NULL) {
-        return NJS_ERROR;
-    }
-
-    ret = njs_parser_variable_reference(parser, parser->scope, node->left,
-                                        NJS_ATOM_STRING_empty);
-    if (ret != NJS_OK) {
-        return NJS_ERROR;
-    }
-
-    node->left->u.reference.variable = var;
-
     lambda = njs_function_lambda_alloc(parser->vm, 0);
     if (lambda == NULL) {
         return NJS_ERROR;
@@ -7292,11 +7262,6 @@ njs_parser_arrow_function(njs_parser_t *parser, njs_lexer_token_t *token,
 
         arg->argument = 1;
 
-        var->index = njs_scope_index(parser->scope->type, parser->scope->items,
-                                     NJS_LEVEL_LOCAL, NJS_VARIABLE_VAR);
-        parser->scope->items++;
-
-        lambda->self = var->index;
         lambda->nargs++;
 
         njs_lexer_consume_token(parser->lexer, 1);
@@ -7317,24 +7282,11 @@ static njs_int_t
 njs_parser_arrow_function_args_after(njs_parser_t *parser,
     njs_lexer_token_t *token, njs_queue_link_t *current)
 {
-    njs_variable_t  *var, **vv;
-
     if (token->type != NJS_TOKEN_CLOSE_PARENTHESIS) {
         return njs_parser_failed(parser);
     }
 
     njs_lexer_consume_token(parser->lexer, 1);
-
-    vv = &parser->target->left->u.reference.variable;
-
-    var = *vv;
-    *vv = NULL;
-
-    var->index = njs_scope_index(var->scope->type, var->scope->items,
-                                 NJS_LEVEL_LOCAL, NJS_VARIABLE_VAR);
-    var->scope->items++;
-
-    parser->target->u.value.data.u.lambda->self = var->index;
 
     njs_parser_next(parser, njs_parser_arrow_function_arrow);
 
