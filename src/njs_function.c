@@ -795,6 +795,10 @@ njs_function_capture_closure(njs_vm_t *vm, njs_function_t *function,
             }
         }
 
+        if (!njs_is_valid(value)) {
+            value->data.truth = 1;
+        }
+
         closure[n] = value;
 
     } while (n != 0);
@@ -820,6 +824,10 @@ njs_function_closure_value(njs_vm_t *vm, njs_native_frame_t *frame,
 
         *newval = *value;
         value = newval;
+    }
+
+    if (!njs_is_valid(value)) {
+        value->data.truth = 1;
     }
 
     scope[njs_scope_index_value(index)] = value;
