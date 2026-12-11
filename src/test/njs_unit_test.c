@@ -3526,6 +3526,16 @@ static njs_unit_test_t  njs_test[] =
     { njs_str("var s = 'x'; for (let k in {}) {s = 'y'}; s"),
       njs_str("x") },
 
+    { njs_str("const x = 0; for (x in {a: 1}) {}"),
+      njs_str("TypeError: assignment to constant variable") },
+
+    { njs_str("const x = 0; for (x in {}) {} x"),
+      njs_str("0") },
+
+    { njs_str("var o1 = {}, o2 = {}, o = o1;"
+              "for (o[(o = o2, 'k')] in {a: 1}) {} [o1.k, String(o2.k)]"),
+      njs_str("a,undefined") },
+
     { njs_str("var s = '';"
                  "var o = Object.defineProperty({}, 'x', {value:1});"
                  "Object.defineProperty(o, 'y', {value:2, enumerable:true});"
