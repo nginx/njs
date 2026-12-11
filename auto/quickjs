@@ -225,6 +225,29 @@ if [ $NJS_TRY_QUICKJS = YES ]; then
 
         . auto/feature
 
+        njs_feature="QuickJS JS_SetContinuationData()"
+        njs_feature_name=NJS_HAVE_QUICKJS_CONTINUATION_DATA
+        njs_feature_run=yes
+        njs_feature_test="#include <quickjs_compat.h>
+
+                          int main() {
+                              JSValue    v;
+                              JSRuntime *rt;
+                              JSContext *ctx;
+
+                              rt = JS_NewRuntime();
+                              ctx = JS_NewContext(rt);
+                              JS_SetContinuationData(ctx, JS_NewInt32(ctx, 1));
+                              v = JS_GetContinuationData(ctx);
+                              JS_FreeValue(ctx, v);
+                              JS_SetContinuationData(ctx, JS_UNDEFINED);
+                              JS_FreeContext(ctx);
+                              JS_FreeRuntime(rt);
+                              return 0;
+                         }"
+
+        . auto/feature
+
         njs_feature="QuickJS version"
         njs_feature_name=NJS_QUICKJS_VERSION
         njs_feature_run=value
