@@ -52,8 +52,15 @@ http {
             js_content test.https;
 
             js_fetch_keepalive 4;
+            js_fetch_trusted_certificate myca.crt;
+        }
+
+        location /https_tls12 {
+            js_content test.https;
+
+            js_fetch_keepalive 4;
             js_fetch_ciphers HIGH:!aNull:!MD5;
-            js_fetch_protocols TLSv1.1 TLSv1.2;
+            js_fetch_protocols TLSv1.2;
             js_fetch_trusted_certificate myca.crt;
         }
 
@@ -61,8 +68,6 @@ http {
             js_content test.sni_isolation;
 
             js_fetch_keepalive 4;
-            js_fetch_ciphers HIGH:!aNull:!MD5;
-            js_fetch_protocols TLSv1.1 TLSv1.2;
             js_fetch_trusted_certificate myca.crt;
         }
 
@@ -70,8 +75,6 @@ http {
             js_content test.plain_vs_https_isolation;
 
             js_fetch_keepalive 4;
-            js_fetch_ciphers HIGH:!aNull:!MD5;
-            js_fetch_protocols TLSv1.1 TLSv1.2;
             js_fetch_trusted_certificate myca.crt;
         }
 
@@ -79,8 +82,6 @@ http {
             js_content test.verify_off_no_keepalive;
 
             js_fetch_keepalive 4;
-            js_fetch_ciphers HIGH:!aNull:!MD5;
-            js_fetch_protocols TLSv1.1 TLSv1.2;
             js_fetch_trusted_certificate myca.crt;
         }
     }
@@ -96,6 +97,10 @@ http {
 
         location /loc {
             return 200 CONN:$connection_requests;
+        }
+
+        location /proto {
+            return 200 CONN:$connection_requests:$ssl_protocol;
         }
     }
 
@@ -134,7 +139,8 @@ $t->write_file('test.js', <<EOF);
     }
 
     function https(r) {
-        var url = `https://\${r.args.domain}:$p1/loc`;
+        var loc = r.args.loc || 'loc';
+        var url = `https://\${r.args.domain}:$p1/\${loc}`;
         var opt = {};
 
         if (r.args.verify != null && r.args.verify == "false") {
@@ -275,7 +281,7 @@ foreach my $name ('1.example.com', 'ka.example.com') {
 
 $t->try_run('no njs.fetch');
 
-$t->plan(6);
+$t->plan(8);
 
 $t->run_daemon(\&dns_daemon, port(8981), $t);
 $t->waitforfile($t->testdir . '/' . port(8981));
@@ -288,6 +294,10 @@ like(http_get('/https?domain=ka.example.com'),
 	qr/CONN:1$/s, 'fetch https keepalive');
 like(http_get('/https?domain=ka.example.com'),
 	qr/CONN:2$/s, 'fetch https keepalive reused');
+like(http_get('/https_tls12?domain=ka.example.com&loc=proto'),
+	qr/CONN:1:TLSv1\.2$/s, 'fetch https tls1.2 keepalive');
+like(http_get('/https_tls12?domain=ka.example.com&loc=proto'),
+	qr/CONN:2:TLSv1\.2$/s, 'fetch https tls1.2 keepalive reused');
 like(http_get('/sni_isolation'),
 	qr/CONN:1\|You are at 1\.example\.com\.\|CONN:2$/s,
 	'fetch https keepalive SNI isolation');

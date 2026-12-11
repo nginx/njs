@@ -5218,14 +5218,14 @@ qjs_webcrypto_sign(JSContext *cx, JSValueConst this_val, int argc,
             }
         }
 
-        rc = qjs_set_rsa_padding(cx, pctx, alg->type, salt_length);
-        if (rc < 0) {
-            goto fail;
-        }
-
         rc = EVP_PKEY_CTX_set_signature_md(pctx, md);
         if (rc <= 0) {
             qjs_webcrypto_error(cx, "EVP_PKEY_CTX_set_signature_md() failed");
+            goto fail;
+        }
+
+        rc = qjs_set_rsa_padding(cx, pctx, alg->type, salt_length);
+        if (rc < 0) {
             goto fail;
         }
 

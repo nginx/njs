@@ -114,14 +114,19 @@ let derive_tsuite = {
         { derive: "bits", algorithm: { hash: "SHA-1" }, length: 64,
           expected: "a2fc83498f7d07b4" },
 
-        { algorithm: { name: "HKDF" }, optional: true,
-          expected: "18ea069ee3317d2db02e02f4a228f50dc80d9a2396e6" },
-        { algorithm: { name: "HKDF" },
+        { pass: "0123456789abcdef", algorithm: { name: "HKDF" },
+          optional: true,
+          expected: "d87b896a7c38fae2417cc3990ffcc3aae46fb8d84837" },
+        { pass: "0123456789abcdef", algorithm: { name: "HKDF" },
           derivedAlgorithm: { name: "HMAC", hash: "SHA-256", length: 256 },
           usage: [ "sign", "verify" ], optional: true,
-          expected: "0b06bd37de54c08cedde2cbb649d6f26d066acfd51717d83b52091e2ae6829c2" },
-        { derive: "bits", algorithm: { name: "HKDF" }, optional: true,
-          expected: "e089c7491711306c69e077aa19fae6bfd2d4a6d240b0d37317d50472d7291a3e" },
+          expected: "9a4a3f2e96b97ea6a4a84bda56a6eb2008efe27b1818642cb3d6155a20efbc6f" },
+        { pass: "0123456789abcdef", derive: "bits",
+          algorithm: { name: "HKDF" }, optional: true,
+          expected: "fa78c44f16804e44ed70d32cfc806e97dc8ea37ec9088ab60c5486020865e5b1" },
+        { algorithm: { name: "HKDF" }, optional: true,
+          skip: async () => !await has_short_secret(),
+          expected: "18ea069ee3317d2db02e02f4a228f50dc80d9a2396e6" },
 ]};
 
 async function testDeriveParameters(params) {

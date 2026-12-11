@@ -52,6 +52,10 @@ http {
         location /algorithms {
             js_content test.algorithms;
         }
+
+        location /is_fips {
+            js_content test.is_fips;
+        }
     }
 }
 
@@ -147,7 +151,18 @@ $t->write_file('test.js', <<EOF);
         }
     }
 
-    export default {has_crypto, random_values_test, algorithms};
+    async function is_fips(r) {
+        try {
+            let key = await crypto.subtle.importKey("raw", new Uint8Array(8),
+                {name: "HMAC", hash: "SHA-256"}, false, ["sign"]);
+            await crypto.subtle.sign("HMAC", key, new Uint8Array(4));
+            r.return(200, "false");
+        } catch (e) {
+            r.return(200, "true");
+        }
+    }
+
+    export default {has_crypto, random_values_test, algorithms, is_fips};
 
 EOF
 
@@ -180,7 +195,14 @@ SKIP: {
 		|| $t->has_module('BoringSSL|AWS-LC');
 
 	like(http_get('/algorithms?algorithm=Ed25519'), qr/SUCCESS/, 'Ed25519');
-	like(http_get('/algorithms?algorithm=X25519'), qr/SUCCESS/, 'X25519');
+
+	SKIP: {
+		skip 'X25519 disabled in FIPS mode', 1
+			if http_get('/is_fips') =~ /true/;
+
+		like(http_get('/algorithms?algorithm=X25519'), qr/SUCCESS/,
+			'X25519');
+	}
 }
 
 SKIP: {

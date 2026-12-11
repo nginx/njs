@@ -101,7 +101,7 @@ async function sign_keys(name) {
                                          ['sign', 'verify']);
 
     case 'RSA-PSS':
-        return crypto.subtle.generateKey({ name, modulusLength: 1024,
+        return crypto.subtle.generateKey({ name, modulusLength: 2048,
                                     publicExponent: new Uint8Array([1, 0, 1]),
                                     hash: 'SHA-256' },
                                          true, ['sign', 'verify']);
