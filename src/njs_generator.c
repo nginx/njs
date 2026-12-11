@@ -2094,13 +2094,13 @@ njs_generate_for_body(njs_vm_t *vm, njs_generator_t *generator,
         return ret;
     }
 
+    njs_generate_patch_block(vm, generator, generator->block,
+                             NJS_GENERATOR_CONTINUATION);
+
     ret = njs_generate_for_let_update(vm, generator, init);
     if (njs_slow_path(ret != NJS_OK)) {
         return ret;
     }
-
-    njs_generate_patch_block(vm, generator, generator->block,
-                             NJS_GENERATOR_CONTINUATION);
 
     njs_generator_next(generator, njs_generate, update);
 
@@ -2637,15 +2637,15 @@ njs_generate_for_in_body(njs_vm_t *vm, njs_generator_t *generator,
 
     /* The loop iterator. */
 
+    njs_generate_patch_block(vm, generator, generator->block,
+                             NJS_GENERATOR_CONTINUATION);
+
     if (njs_generate_is_declaration(foreach->left)) {
         ret = njs_generate_let_update(vm, generator, foreach->left);
         if (njs_slow_path(ret != NJS_OK && ret != NJS_DECLINED)) {
             return ret;
         }
     }
-
-    njs_generate_patch_block(vm, generator, generator->block,
-                             NJS_GENERATOR_CONTINUATION);
 
     njs_code_set_jump_offset(generator, njs_vmcode_prop_foreach_t,
                              ctx->jump_offset);

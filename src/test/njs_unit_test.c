@@ -21116,6 +21116,50 @@ static njs_unit_test_t  njs_test[] =
               "]"),
       njs_str("2,2,6,10,4,6,8,12,16,19") },
 
+    { njs_str("var arr = [];"
+              "for (let i = 0; i < 3; i++) {"
+              "    arr.push(() => i); continue;"
+              "} arr.map(f => f())"),
+      njs_str("0,1,2") },
+
+    { njs_str("var arr = [];"
+              "for (let i = 0; i < 3; i++) {"
+              "    arr.push(() => i); if (i == 1) continue;"
+              "} arr.map(f => f())"),
+      njs_str("0,1,2") },
+
+    { njs_str("var arr = [];"
+              "outer: for (let i = 0; i < 3; i++) {"
+              "    for (let j = 0; j < 2; j++) {"
+              "        arr.push(() => i); continue outer;"
+              "    }"
+              "} arr.map(f => f())"),
+      njs_str("0,1,2") },
+
+    { njs_str("var arr = [];"
+              "for (let i = 0; i < 3; i++) {"
+              "    try { continue; } finally { arr.push(() => i); }"
+              "} arr.map(f => f())"),
+      njs_str("0,1,2") },
+
+    { njs_str("var arr = [];"
+              "for (let i = 0, j = 3; i < 3; i++, j++) {"
+              "    arr.push(() => i + ':' + j); continue;"
+              "} arr.map(f => f())"),
+      njs_str("0:3,1:4,2:5") },
+
+    { njs_str("var arr = [];"
+              "for (let k in {a: 1, b: 2, c: 3}) {"
+              "    arr.push(() => k); continue;"
+              "} arr.map(f => f())"),
+      njs_str("a,b,c") },
+
+    { njs_str("var arr = [];"
+              "for (const k in {a: 1, b: 2, c: 3}) {"
+              "    arr.push(() => k); if (k == 'b') continue;"
+              "} arr.map(f => f())"),
+      njs_str("a,b,c") },
+
     { njs_str("for (let i = 0; i < 1; i++) {"
               "    let i = i + 2;"
               "}"),
