@@ -14,6 +14,7 @@ struct njs_parser_scope_s {
 
     njs_parser_scope_t              *parent;
     njs_rbtree_t                    variables;
+    njs_rbtree_t                    var_names;
     njs_rbtree_t                    references;
 
     njs_arr_t                       *closures;

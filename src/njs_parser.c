@@ -407,6 +407,8 @@ static njs_int_t njs_parser_debugger_statement(njs_parser_t *parser,
 
 static njs_int_t njs_parser_function_declaration(njs_parser_t *parser,
     njs_lexer_token_t *token, njs_queue_link_t *current);
+static njs_declaration_t *njs_parser_scope_declaration_add(njs_parser_t *parser,
+    njs_parser_scope_t *scope, njs_index_t index, njs_bool_t redeclared);
 static njs_int_t njs_parser_function_parse(njs_parser_t *parser,
     njs_lexer_token_t *token, njs_queue_link_t *current);
 static njs_int_t njs_parser_function_expression(njs_parser_t *parser,
@@ -573,32 +575,13 @@ njs_parser_init(njs_vm_t *vm, njs_parser_t *parser, njs_parser_scope_t *scope,
 void
 njs_parser_destroy(njs_parser_t *parser)
 {
-    njs_variable_t       *var;
-    njs_rbtree_node_t    *node;
-    njs_parser_scope_t   *scope;
-    njs_variable_node_t  *var_node;
+    njs_parser_scope_t  *scope;
 
     for (scope = parser->scope; scope != NULL; scope = scope->parent) {
         scope->top = NULL;
     }
 
     if (parser->persistent_scope != NULL) {
-        node = njs_rbtree_min(&parser->persistent_scope->variables);
-
-        while (njs_rbtree_is_there_successor(
-                   &parser->persistent_scope->variables, node))
-        {
-            var_node = (njs_variable_node_t *) node;
-            var = var_node->variable;
-
-            if (var->original != parser->persistent_scope) {
-                var->original = NULL;
-            }
-
-            node = njs_rbtree_node_successor(
-                       &parser->persistent_scope->variables, node);
-        }
-
         njs_rbtree_init(&parser->persistent_scope->references,
                         njs_parser_scope_rbtree_compare);
         parser->persistent_scope->closures = NULL;
@@ -737,6 +720,7 @@ njs_parser_scope_begin(njs_parser_t *parser, njs_scope_t type,
     scope->type = type;
 
     njs_rbtree_init(&scope->variables, njs_parser_scope_rbtree_compare);
+    njs_rbtree_init(&scope->var_names, njs_parser_scope_rbtree_compare);
     njs_rbtree_init(&scope->references, njs_parser_scope_rbtree_compare);
 
     parent = parser->scope;
@@ -5276,6 +5260,17 @@ njs_parser_variable_declaration(njs_parser_t *parser,
         return NJS_DONE;
     }
 
+    if ((parser->var_type == NJS_VARIABLE_LET
+         || parser->var_type == NJS_VARIABLE_CONST)
+        && parser->scope->type == NJS_SCOPE_GLOBAL
+        && !parser->vm->options.module
+        && token->atom_id == NJS_ATOM_STRING_undefined)
+    {
+        njs_parser_syntax_error(parser, "\"%V\" has already been declared",
+                                &token->text);
+        return NJS_DONE;
+    }
+
     name = njs_parser_variable_node(parser, token->atom_id, parser->var_type,
                                     &var);
     if (name == NULL) {
@@ -6913,8 +6908,12 @@ njs_parser_function_declaration(njs_parser_t *parser, njs_lexer_token_t *token,
 {
     njs_int_t              ret;
     uintptr_t              atom_id;
-    njs_bool_t             async;
+    njs_bool_t             async, module, redeclared;
+    njs_variable_t         *var;
+    njs_declaration_t      *declr;
     njs_parser_node_t      *node;
+    njs_parser_scope_t     *scope;
+    njs_variable_type_t    type;
     njs_function_lambda_t  *lambda;
 
     if (!njs_lexer_token_is_binding_identifier(token)) {
@@ -6943,10 +6942,40 @@ njs_parser_function_declaration(njs_parser_t *parser, njs_lexer_token_t *token,
 
     njs_lexer_consume_token(parser->lexer, 1);
 
-    lambda = njs_variable_function_add(parser, parser->scope, atom_id);
+    scope = parser->scope;
+    module = parser->vm->options.module || parser->module;
+
+    type = (scope->type == NJS_SCOPE_BLOCK || (scope->parent == NULL && module))
+           ? NJS_VARIABLE_LET : NJS_VARIABLE_VAR;
+
+    var = njs_variable_add(parser, scope, atom_id, type);
+    if (var == NULL) {
+        return NJS_ERROR;
+    }
+
+    redeclared = var->init;
+    var->init = 1;
+    var->index = njs_scope_index_var_set(var->index, NJS_VARIABLE_VAR);
+
+    async = (node->token_type == NJS_TOKEN_ASYNC_FUNCTION_DECLARATION);
+
+    lambda = njs_function_lambda_alloc(parser->vm, !async);
     if (lambda == NULL) {
         return NJS_ERROR;
     }
+
+    njs_atom_to_value(parser->vm, &lambda->name, atom_id);
+
+    declr = njs_parser_scope_declaration_add(parser, scope, var->index,
+                                             redeclared);
+    if (njs_slow_path(declr == NULL)) {
+        return NJS_ERROR;
+    }
+
+    declr->lambda = lambda;
+    declr->node = node;
+    declr->async = async;
+    declr->index = var->index;
 
     node->u.value.data.u.lambda = lambda;
     parser->node = node;
@@ -6956,12 +6985,41 @@ njs_parser_function_declaration(njs_parser_t *parser, njs_lexer_token_t *token,
         return NJS_ERROR;
     }
 
-    async = (node->token_type == NJS_TOKEN_ASYNC_FUNCTION_DECLARATION);
     parser->scope->async = async;
 
     njs_parser_next(parser, njs_parser_function_parse);
 
     return NJS_OK;
+}
+
+
+static njs_declaration_t *
+njs_parser_scope_declaration_add(njs_parser_t *parser,
+    njs_parser_scope_t *scope, njs_index_t index, njs_bool_t redeclared)
+{
+    njs_uint_t         n;
+    njs_declaration_t  *declr;
+
+    if (scope->declarations == NULL) {
+        scope->declarations = njs_arr_create(parser->mem_pool, 1,
+                                             sizeof(njs_declaration_t));
+        if (njs_slow_path(scope->declarations == NULL)) {
+            return NULL;
+        }
+
+    } else if (redeclared) {
+        declr = scope->declarations->start;
+
+        for (n = 0; n < scope->declarations->items; n++) {
+            if (declr[n].index == index) {
+                declr[n].node->u.value.data.u.lambda = NULL;
+                njs_mp_free(parser->vm->mem_pool, declr[n].lambda);
+                return &declr[n];
+            }
+        }
+    }
+
+    return njs_arr_add(scope->declarations);
 }
 
 
@@ -7031,9 +7089,8 @@ njs_parser_function_expression(njs_parser_t *parser, njs_lexer_token_t *token,
 
     njs_atom_to_value(parser->vm, &lambda->name, atom_id);
 
-    var = njs_variable_scope_add(parser, parser->scope, parser->scope,
-                                 atom_id, NJS_VARIABLE_FUNCTION,
-                                 NJS_INDEX_ERROR);
+    var = njs_variable_scope_add(parser, parser->scope, atom_id,
+                                 NJS_VARIABLE_CONST, NJS_INDEX_ERROR);
     if (var == NULL) {
         return NJS_ERROR;
     }
@@ -8140,7 +8197,7 @@ njs_parser_reference(njs_parser_t *parser, njs_lexer_token_t *token)
             index = njs_scope_index(scope->type, 0, NJS_LEVEL_LOCAL,
                                     NJS_VARIABLE_VAR);
 
-            var = njs_variable_scope_add(parser, scope, scope, token->atom_id,
+            var = njs_variable_scope_add(parser, scope, token->atom_id,
                                          NJS_VARIABLE_VAR, index);
             if (njs_slow_path(var == NULL)) {
                 return NULL;

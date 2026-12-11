@@ -21389,6 +21389,27 @@ static njs_unit_test_t  njs_test[] =
               "}"),
       njs_str("ReferenceError: cannot access variable before initialization") },
 
+    { njs_str("{ var f; let f; }"),
+      njs_str("SyntaxError: \"f\" has already been declared") },
+
+    { njs_str("{ { var f; } let f; }"),
+      njs_str("SyntaxError: \"f\" has already been declared") },
+
+    { njs_str("{ { var f; } function f() {} }"),
+      njs_str("SyntaxError: \"f\" has already been declared") },
+
+    { njs_str("(function() { { var f = 1; { let f = 2; } } return f; })()"),
+      njs_str("1") },
+
+    { njs_str("(function() {"
+              "    var out = [];"
+              "    try { throw 'c'; } catch (e) {"
+              "        { var e; out.push(e); e = 'm'; } out.push(e);"
+              "    }"
+              "    out.push(typeof e); return out;"
+              "})()"),
+      njs_str("c,m,undefined") },
+
     { njs_str("let arr = [], res = [];"
               "for (let i = 0, f = function() { return i }; i < 5; i++) {"
               "    arr.push(f);"
