@@ -1320,6 +1320,7 @@ njs_generate_var_statement_after(njs_vm_t *vm, njs_generator_t *generator,
     njs_parser_node_t *node)
 {
     njs_int_t          ret;
+    njs_index_t        dst;
     njs_string_t       name;
     njs_variable_t     *var;
     njs_parser_node_t  *lvalue, *expr;
@@ -1329,7 +1330,9 @@ njs_generate_var_statement_after(njs_vm_t *vm, njs_generator_t *generator,
     expr = node->right;
     var = generator->context;
 
-    if (var->type == NJS_VARIABLE_LET || var->type == NJS_VARIABLE_CONST) {
+    if ((var->type == NJS_VARIABLE_LET || var->type == NJS_VARIABLE_CONST)
+        && var->closure)
+    {
         ret = njs_generate_let(vm, generator, node, var);
         if (njs_slow_path(ret != NJS_OK)) {
             return ret;
@@ -1343,8 +1346,8 @@ njs_generate_var_statement_after(njs_vm_t *vm, njs_generator_t *generator,
      * empty object or expression result is stored directly in variable.
      */
     if (lvalue->index != expr->index) {
-        njs_generate_code_move(generator, move, lvalue->index, expr->index,
-                               lvalue);
+        dst = njs_scope_index_var_set(lvalue->index, NJS_VARIABLE_VAR);
+        njs_generate_code_move(generator, move, dst, expr->index, lvalue);
     }
 
     node->index = expr->index;
@@ -1369,11 +1372,25 @@ static njs_int_t
 njs_generate_let(njs_vm_t *vm, njs_generator_t *generator,
     njs_parser_node_t *node, njs_variable_t *var)
 {
+    njs_index_t            dst, index;
+    njs_vmcode_move_t      *move;
     njs_vmcode_variable_t  *code;
 
-    njs_generate_code(generator, njs_vmcode_variable_t, code,
-                      NJS_VMCODE_LET, node);
-    code->dst = var->index;
+    if (var->closure) {
+        njs_generate_code(generator, njs_vmcode_variable_t, code,
+                          NJS_VMCODE_LET, node);
+        code->dst = var->index;
+
+        return NJS_OK;
+    }
+
+    index = njs_scope_undefined_index(vm, generator->runtime);
+    if (njs_slow_path(index == NJS_INDEX_ERROR)) {
+        return NJS_ERROR;
+    }
+
+    dst = njs_scope_index_var_set(var->index, NJS_VARIABLE_VAR);
+    njs_generate_code_move(generator, move, dst, index, node);
 
     return NJS_OK;
 }
