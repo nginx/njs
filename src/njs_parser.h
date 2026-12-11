@@ -24,7 +24,6 @@ struct njs_parser_scope_s {
 
     njs_scope_t                     type:8;
     uint8_t                         arrow_function;
-    uint8_t                         dest_disable;
     uint8_t                         async;
 };
 
