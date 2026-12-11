@@ -291,8 +291,13 @@ like(stream("127.0.0.1:$p3")->io('GOdefault.example.com'),
 	qr/https OK/s, 'stream trusted CA');
 like(stream("127.0.0.1:$p3")->io('GOlocalhost'),
 	qr/connect failed/s, 'stream wrong CN');
-like(stream("127.0.0.1:$p4")->io('GOdefaul.example.com'),
+
+SKIP: {
+skip 'LibreSSL', 1 if $t->has_module('LibreSSL');
+
+like(stream("127.0.0.1:$p4")->io('GOdefault.example.com'),
 	qr/connect failed/s, 'stream verify_depth too small');
+}
 
 SKIP: {
 skip 'no SSL_CONF_cmd support', 1 unless $t->has_feature('openssl:1.1.1')
