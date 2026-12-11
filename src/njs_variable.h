@@ -21,7 +21,6 @@ typedef struct {
     uintptr_t             atom_id;
 
     njs_variable_type_t   type:8;    /* 3 bits */
-    uint8_t               argument;
     uint8_t               arguments_object;
     uint8_t               self;
     uint8_t               init;

@@ -7142,8 +7142,6 @@ njs_parser_formal_parameters(njs_parser_t *parser, njs_lexer_token_t *token,
                 return NJS_ERROR;
             }
 
-            arg->argument = 1;
-
             lambda->nargs++;
 
             /* Crutch for temporary storage. */
@@ -7259,8 +7257,6 @@ njs_parser_arrow_function(njs_parser_t *parser, njs_lexer_token_t *token,
         if (arg == NULL) {
             return NJS_ERROR;
         }
-
-        arg->argument = 1;
 
         lambda->nargs++;
 

@@ -531,8 +531,8 @@ static njs_int_t njs_generate_function_scope(njs_vm_t *vm,
     njs_parser_node_t *node, const njs_str_t *name);
 static njs_int_t njs_generate_scope_end(njs_vm_t *vm,
     njs_generator_t *generator, njs_parser_node_t *node);
-static int64_t njs_generate_lambda_variables(njs_vm_t *vm,
-    njs_generator_t *generator, njs_parser_node_t *node);
+static njs_int_t njs_generate_lambda_variables(njs_vm_t *vm,
+    njs_generator_t *generator, njs_parser_scope_t *scope);
 static njs_int_t njs_generate_return_statement(njs_vm_t *vm,
     njs_generator_t *generator, njs_parser_node_t *node);
 static njs_int_t njs_generate_return_statement_end(njs_vm_t *vm,
@@ -5167,7 +5167,6 @@ njs_generate_scope(njs_vm_t *vm, njs_generator_t *generator,
 {
     u_char                 *p, *code_start;
     size_t                 code_size, prelude;
-    int64_t                nargs;
     njs_int_t              ret;
     njs_arr_t              *arr;
     njs_uint_t             index, n;
@@ -5198,8 +5197,8 @@ njs_generate_scope(njs_vm_t *vm, njs_generator_t *generator,
         }
     }
 
-    nargs = njs_generate_lambda_variables(vm, generator, scope->top);
-    if (njs_slow_path(nargs < NJS_OK)) {
+    ret = njs_generate_lambda_variables(vm, generator, scope);
+    if (njs_slow_path(ret != NJS_OK)) {
         return NULL;
     }
 
@@ -5324,42 +5323,29 @@ njs_generate_scope_end(njs_vm_t *vm, njs_generator_t *generator,
 }
 
 
-static int64_t
+static njs_int_t
 njs_generate_lambda_variables(njs_vm_t *vm, njs_generator_t *generator,
-    njs_parser_node_t *node)
+    njs_parser_scope_t *scope)
 {
-    int64_t                 nargs;
     njs_variable_t          *var;
     njs_rbtree_node_t       *rb_node;
-    njs_variable_node_t     *var_node;
+    njs_variable_node_t     var_node;
     njs_vmcode_arguments_t  *arguments;
 
-    nargs = 0;
+    var_node.key = NJS_ATOM_STRING_arguments;
 
-    rb_node = njs_rbtree_min(&node->scope->variables);
+    rb_node = njs_rbtree_find(&scope->variables, &var_node.node);
+    if (rb_node != NULL) {
+        var = ((njs_variable_node_t *) rb_node)->variable;
 
-    while (njs_rbtree_is_there_successor(&node->scope->variables, rb_node)) {
-        var_node = (njs_variable_node_t *) rb_node;
-        var = var_node->variable;
-
-        if (var == NULL) {
-            break;
-        }
-
-        if (var->argument) {
-            nargs++;
-        }
-
-        if (var->arguments_object) {
+        if (var != NULL && var->arguments_object) {
             njs_generate_code(generator, njs_vmcode_arguments_t, arguments,
                               NJS_VMCODE_ARGUMENTS, NULL);
             arguments->dst = var->index;
         }
-
-        rb_node = njs_rbtree_node_successor(&node->scope->variables, rb_node);
     }
 
-    return nargs;
+    return NJS_OK;
 }
 
 
