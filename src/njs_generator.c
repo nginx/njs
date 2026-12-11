@@ -1267,8 +1267,10 @@ njs_generate_var_statement(njs_vm_t *vm, njs_generator_t *generator,
     njs_parser_node_t *node)
 {
     njs_int_t          ret;
+    njs_index_t        dst, index;
     njs_variable_t     *var;
     njs_parser_node_t  *lvalue, *expr;
+    njs_vmcode_move_t  *move;
 
     lvalue = node->left;
 
@@ -1289,10 +1291,13 @@ njs_generate_var_statement(njs_vm_t *vm, njs_generator_t *generator,
         }
 
         if (var->type == NJS_VARIABLE_LET) {
-            ret = njs_generate_let(vm, generator, node, var);
-            if (njs_slow_path(ret != NJS_OK)) {
-                return ret;
+            index = njs_scope_undefined_index(vm, generator->runtime);
+            if (njs_slow_path(index == NJS_INDEX_ERROR)) {
+                return NJS_ERROR;
             }
+
+            dst = njs_scope_index_var_set(var->index, NJS_VARIABLE_VAR);
+            njs_generate_code_move(generator, move, dst, index, node);
         }
 
         var->init = 1;
@@ -1322,7 +1327,6 @@ static njs_int_t
 njs_generate_var_statement_after(njs_vm_t *vm, njs_generator_t *generator,
     njs_parser_node_t *node)
 {
-    njs_int_t          ret;
     njs_index_t        dst;
     njs_string_t       name;
     njs_variable_t     *var;
@@ -1332,15 +1336,6 @@ njs_generate_var_statement_after(njs_vm_t *vm, njs_generator_t *generator,
     lvalue = node->left;
     expr = node->right;
     var = generator->context;
-
-    if ((var->type == NJS_VARIABLE_LET || var->type == NJS_VARIABLE_CONST)
-        && var->closure)
-    {
-        ret = njs_generate_let(vm, generator, node, var);
-        if (njs_slow_path(ret != NJS_OK)) {
-            return ret;
-        }
-    }
 
     var->init = 1;
 
@@ -1375,25 +1370,13 @@ static njs_int_t
 njs_generate_let(njs_vm_t *vm, njs_generator_t *generator,
     njs_parser_node_t *node, njs_variable_t *var)
 {
-    njs_index_t            dst, index;
-    njs_vmcode_move_t      *move;
     njs_vmcode_variable_t  *code;
 
     if (var->closure) {
         njs_generate_code(generator, njs_vmcode_variable_t, code,
                           NJS_VMCODE_LET, node);
         code->dst = var->index;
-
-        return NJS_OK;
     }
-
-    index = njs_scope_undefined_index(vm, generator->runtime);
-    if (njs_slow_path(index == NJS_INDEX_ERROR)) {
-        return NJS_ERROR;
-    }
-
-    dst = njs_scope_index_var_set(var->index, NJS_VARIABLE_VAR);
-    njs_generate_code_move(generator, move, dst, index, node);
 
     return NJS_OK;
 }
@@ -2044,6 +2027,11 @@ njs_generate_for_statement(njs_vm_t *vm, njs_generator_t *generator,
         return ret;
     }
 
+    ret = njs_generate_block_instantiation(vm, generator, node->scope, node);
+    if (njs_slow_path(ret != NJS_OK)) {
+        return ret;
+    }
+
     ctx.jump = NULL;
 
     njs_generator_next(generator, njs_generate, node->left);
@@ -2418,6 +2406,12 @@ njs_generate_for_in_statement(njs_vm_t *vm, njs_generator_t *generator,
             return NJS_ERROR;
         }
 
+        ret = njs_generate_block_instantiation(vm, generator, node->scope,
+                                               node);
+        if (njs_slow_path(ret != NJS_OK)) {
+            return ret;
+        }
+
         ctx.index_next_value = name->index;
 
         njs_generator_next(generator, njs_generate, foreach->right);
@@ -2657,15 +2651,17 @@ njs_generate_for_in_body(njs_vm_t *vm, njs_generator_t *generator,
     njs_generate_patch_block(vm, generator, generator->block,
                              NJS_GENERATOR_CONTINUATION);
 
-    if (njs_generate_is_declaration(foreach->left)) {
-        ret = njs_generate_let_update(vm, generator, foreach->left);
-        if (njs_slow_path(ret != NJS_OK && ret != NJS_DECLINED)) {
+    njs_code_set_jump_offset(generator, njs_vmcode_prop_foreach_t,
+                             ctx->jump_offset);
+
+    if (njs_generate_is_declaration(foreach->left)
+        && ctx->var->type <= NJS_VARIABLE_LET)
+    {
+        ret = njs_generate_let(vm, generator, foreach->left, ctx->var);
+        if (njs_slow_path(ret != NJS_OK)) {
             return ret;
         }
     }
-
-    njs_code_set_jump_offset(generator, njs_vmcode_prop_foreach_t,
-                             ctx->jump_offset);
 
     njs_generate_code(generator, njs_vmcode_prop_next_t, prop_next,
                       NJS_VMCODE_PROPERTY_NEXT, node->left->left);
@@ -3176,11 +3172,42 @@ static njs_int_t
 njs_generate_block_instantiation(njs_vm_t *vm, njs_generator_t *generator,
     njs_parser_scope_t *scope, njs_parser_node_t *node)
 {
+    njs_int_t              ret;
     njs_uint_t             n;
+    njs_variable_t         *var;
+    njs_rbtree_node_t      *rb_node;
     njs_declaration_t      *declr;
+    njs_variable_node_t    *var_node;
     njs_vmcode_function_t  *fun;
 
-    if (scope->type != NJS_SCOPE_BLOCK || scope->declarations == NULL) {
+    if (scope->type != NJS_SCOPE_BLOCK) {
+        return NJS_OK;
+    }
+
+    rb_node = njs_rbtree_min(&scope->variables);
+
+    while (njs_rbtree_is_there_successor(&scope->variables, rb_node)) {
+        var_node = (njs_variable_node_t *) rb_node;
+        var = var_node->variable;
+
+        /* A catch parameter is reset before the exception is stored. */
+
+        if (var->type != NJS_VARIABLE_CATCH) {
+            ret = njs_generate_let(vm, generator, node, var);
+            if (njs_slow_path(ret != NJS_OK)) {
+                return ret;
+            }
+        }
+
+        rb_node = njs_rbtree_node_successor(&scope->variables, rb_node);
+    }
+
+    /*
+     * Functions are created after all the cells are replaced, so that
+     * they capture the bindings of this entry.
+     */
+
+    if (scope->declarations == NULL) {
         return NJS_OK;
     }
 
@@ -6163,6 +6190,11 @@ njs_generate_try_left(njs_vm_t *vm, njs_generator_t *generator,
 
         catch_index = node->left->index;
 
+        ret = njs_generate_let(vm, generator, node, var);
+        if (njs_slow_path(ret != NJS_OK)) {
+            return ret;
+        }
+
         njs_generate_code_catch(generator, catch, catch_index, node);
 
         njs_generator_next(generator, njs_generate, node->right);
@@ -6182,6 +6214,11 @@ njs_generate_try_left(njs_vm_t *vm, njs_generator_t *generator,
         }
 
         catch_index = node->left->left->index;
+
+        ret = njs_generate_let(vm, generator, node, var);
+        if (njs_slow_path(ret != NJS_OK)) {
+            return ret;
+        }
 
         njs_generate_code_catch(generator, catch, catch_index, node);
         ctx->catch_offset = njs_code_offset(generator, catch);

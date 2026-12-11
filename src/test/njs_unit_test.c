@@ -21458,6 +21458,79 @@ static njs_unit_test_t  njs_test[] =
               "r.push(g()); r"),
       njs_str("inner,outer") },
 
+    { njs_str("var c = [], n = 3;"
+              "while (n--) { c.push(() => v); let v = n; }"
+              "c.map(f => f())"),
+      njs_str("2,1,0") },
+
+    { njs_str("var c = [];"
+              "for (var i = 0; i < 2; i++) {"
+              "    c.push(() => {"
+              "        try { return v; } catch (e) { return 'tdz'; }"
+              "    });"
+              "    if (i == 0) continue;"
+              "    let v = i;"
+              "} c.map(f => f())"),
+      njs_str("tdz,1") },
+
+    { njs_str("var c = [];"
+              "for (var i = 0; i < 3; i++) {"
+              "    switch (i) { default: c.push(() => v); let v = i; }"
+              "} c.map(f => f())"),
+      njs_str("0,1,2") },
+
+    { njs_str("var c = [];"
+              "for (var i = 0; i < 3; i++) {"
+              "    try { throw i; } catch (e) { c.push(() => e); }"
+              "} c.map(f => f())"),
+      njs_str("0,1,2") },
+
+    { njs_str("var c = [];"
+              "for (var m = 0; m < 2; m++) {"
+              "    for (let a = () => b, b = m; c.push(a), false; ) {}"
+              "} c.map(f => f())"),
+      njs_str("0,1") },
+
+    { njs_str("var c = [], objs = [{a: 1}, {b: 1}];"
+              "for (var m = 0; m < 2; m++) {"
+              "    for (let k in objs[m]) { c.push(() => k); break; }"
+              "} c.map(f => f())"),
+      njs_str("a,b") },
+
+    { njs_str("var c = [];"
+              "for (var m = 0; m < 2; m++) {"
+              "    for (let k in (c.push(() => {"
+              "        try { return k; } catch (e) { return 'tdz'; }"
+              "    }), {a: 1})) {}"
+              "} c.map(f => f())"),
+      njs_str("tdz,tdz") },
+
+    { njs_str("var c = [], n = 3;"
+              "while (n--) {"
+              "    let v = n; function g() { return v; } c.push(g);"
+              "} c.map(f => f())"),
+      njs_str("2,1,0") },
+
+    { njs_str("var c = [];"
+              "for (var i = 0; i < 3; i++) {"
+              "    try { throw i; } catch (e) {"
+              "        let v = e; function g() { return v; } c.push(g);"
+              "    }"
+              "} c.map(f => f())"),
+      njs_str("0,1,2") },
+
+    { njs_str("var c = [];"
+              "for (let i = 0; i < 2; i++) {"
+              "    function g(k) { return k ? g(k - 1) : i; } c.push(g);"
+              "} c.map(f => f(2))"),
+      njs_str("0,1") },
+
+    { njs_str("var c = [];"
+              "for (let i = 0; i < 2; i++) {"
+              "    function g() { return i; } c.push(() => g());"
+              "} c.map(f => f())"),
+      njs_str("0,1") },
+
     { njs_str("let res = [];"
               "for (let n in [1,2,3]) {res.push(n)}"
               "res"),

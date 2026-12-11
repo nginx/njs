@@ -1788,19 +1788,16 @@ NEXT_LBL;
         njs_vmcode_debug_opcode();
 
         var = (njs_vmcode_variable_t *) pc;
-        value1 = njs_scope_value(vm, var->dst);
 
-        if (njs_is_valid(value1)) {
-            value1 = njs_mp_alloc(vm->mem_pool, sizeof(njs_value_t));
-            if (njs_slow_path(value1 == NULL)) {
-                njs_memory_error(vm);
-                goto error;
-            }
-
-            njs_scope_value_set(vm, var->dst, value1);
+        value1 = njs_mp_alloc(vm->mem_pool, sizeof(njs_value_t));
+        if (njs_slow_path(value1 == NULL)) {
+            njs_memory_error(vm);
+            goto error;
         }
 
-        njs_set_undefined(value1);
+        njs_set_invalid(value1);
+
+        njs_scope_value_set(vm, var->dst, value1);
 
         ret = sizeof(njs_vmcode_variable_t);
         BREAK;
