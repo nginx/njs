@@ -223,7 +223,10 @@ like(http_get('/https.myca?domain=default.example.com&loc=proto'),
 	qr/TLSv1\.2$/s, 'fetch https explicit protocols');
 
 SKIP: {
-skip 'no TLSv1.3 support', 1 unless $t->has_feature('openssl:1.1.1');
+skip 'no TLSv1.3 support', 1
+	unless $t->has_feature('openssl:1.1.1')
+	|| $t->has_feature('libressl:3.4.0')
+	|| $t->has_module('BoringSSL|AWS-LC');
 
 like(http_get('/https?domain=default.example.com&verify=false&loc=proto'),
 	qr/TLSv1\.3$/s, 'fetch https default protocols');
@@ -240,8 +243,13 @@ like(http_get('/https.myca?domain=localhost'),
 	qr/connect failed/s, 'fetch https wrong CN certificate');
 like(http_get('/https?domain=default.example.com'),
 	qr/connect failed/s, 'fetch https non trusted CA');
+
+SKIP: {
+skip 'LibreSSL', 1 if $t->has_module('LibreSSL');
+
 like(http_get('/https.myca.short?domain=default.example.com'),
 	qr/connect failed/s, 'fetch https CA too far');
+}
 
 ###############################################################################
 
