@@ -72,7 +72,7 @@ njs_variable_function_add(njs_parser_t *parser, njs_parser_scope_t *scope,
     njs_set_invalid(&var->value);
     var->value.data.u.lambda = lambda;
 
-    declr = njs_variable_scope_function_add(parser, root);
+    declr = njs_variable_scope_function_add(parser, scope);
     if (njs_slow_path(declr == NULL)) {
         return NULL;
     }

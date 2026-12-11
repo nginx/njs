@@ -21402,6 +21402,62 @@ static njs_unit_test_t  njs_test[] =
               "res"),
       njs_str("0,1,2,3,4,5,6,7,8,9") },
 
+    { njs_str("var c = [];"
+              "for (let i = 0; i < 3; i++) {"
+              "    function g() { return i; } c.push(g);"
+              "} c.map(f => f())"),
+      njs_str("0,1,2") },
+
+    { njs_str("var c = [];"
+              "for (let i = 0; i < 2; i++) { function g() {} c.push(g); }"
+              "c[0] === c[1]"),
+      njs_str("false") },
+
+    { njs_str("var c = [];"
+              "for (let k in {a: 1, b: 2}) {"
+              "    function g() { return k; } c.push(g);"
+              "} c.map(f => f())"),
+      njs_str("a,b") },
+
+    { njs_str("var c = [];"
+              "for (let i = 0; i < 2; i++) {"
+              "    switch (i) {"
+              "    default: function g() { return i; } c.push(g);"
+              "    }"
+              "} c.map(f => f())"),
+      njs_str("0,1") },
+
+    { njs_str("var c = [];"
+              "for (let i = 0; i < 2; i++) {"
+              "    function g() {} g.x = i; c.push(g);"
+              "} c.map(f => f.x)"),
+      njs_str("0,1") },
+
+    { njs_str("var c = [];"
+              "for (let i = 0; i < 2; i++) {"
+              "    async function g() { return i; } c.push(g);"
+              "} c[0] === c[1]"),
+      njs_str("false") },
+
+    { njs_str("(function() {"
+              "    { let r = g(); function g() { return 'ok'; } return r; }"
+              "})()"),
+      njs_str("ok") },
+
+    { njs_str("(function() {"
+              "    {"
+              "        function even(n) { return n == 0 || odd(n - 1); }"
+              "        function odd(n) { return n != 0 && even(n - 1); }"
+              "        return even(10);"
+              "    }"
+              "})()"),
+      njs_str("true") },
+
+    { njs_str("function g() { return 'outer'; } var r = [];"
+              "{ function g() { return 'inner'; } r.push(g()); }"
+              "r.push(g()); r"),
+      njs_str("inner,outer") },
+
     { njs_str("let res = [];"
               "for (let n in [1,2,3]) {res.push(n)}"
               "res"),
