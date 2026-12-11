@@ -938,8 +938,12 @@ njs_set_object_value(njs_value_t *value, njs_object_value_t *object_value)
 }
 
 
-#define njs_set_invalid(value)                                                \
-    (value)->type = NJS_INVALID
+njs_inline void
+njs_set_invalid(njs_value_t *value)
+{
+    value->type = NJS_INVALID;
+    value->data.truth = 0;
+}
 
 #define NJS_HINT_NUMBER  0
 #define NJS_HINT_STRING  1
