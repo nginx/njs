@@ -983,7 +983,7 @@ njs_cipher_aes_gcm(njs_vm_t *vm, njs_str_t *data, njs_webcrypto_key_t *key,
     }
 
     value = njs_vm_object_prop(vm, options, &string_iv, &lvalue);
-    if (value == NULL) {
+    if (value == NULL || njs_value_is_undefined(value)) {
         njs_vm_type_error(vm, "AES-GCM algorithm.iv is not provided");
         return NJS_ERROR;
     }
@@ -1276,7 +1276,7 @@ njs_cipher_aes_ctr(njs_vm_t *vm, njs_str_t *data, njs_webcrypto_key_t *key,
     }
 
     value = njs_vm_object_prop(vm, options, &string_counter, &lvalue);
-    if (value == NULL) {
+    if (value == NULL || njs_value_is_undefined(value)) {
         njs_vm_type_error(vm, "AES-CTR algorithm.counter is not provided");
         return NJS_ERROR;
     }
@@ -1293,7 +1293,7 @@ njs_cipher_aes_ctr(njs_vm_t *vm, njs_str_t *data, njs_webcrypto_key_t *key,
     }
 
     value = njs_vm_object_prop(vm, options, &string_length, &lvalue);
-    if (value == NULL) {
+    if (value == NULL || njs_value_is_undefined(value)) {
         njs_vm_type_error(vm, "AES-CTR algorithm.length is not provided");
         return NJS_ERROR;
     }
@@ -1478,7 +1478,7 @@ njs_cipher_aes_cbc(njs_vm_t *vm, njs_str_t *data, njs_webcrypto_key_t *key,
     }
 
     value = njs_vm_object_prop(vm, options, &string_iv, &lvalue);
-    if (value == NULL) {
+    if (value == NULL || njs_value_is_undefined(value)) {
         njs_vm_type_error(vm, "AES-CBC algorithm.iv is not provided");
         return NJS_ERROR;
     }
@@ -1719,7 +1719,7 @@ njs_ext_derive_ecdh(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
         }
 
         value = njs_vm_object_prop(vm, dobject, &string_length, &lvalue);
-        if (value == NULL) {
+        if (value == NULL || njs_value_is_undefined(value)) {
             njs_vm_type_error(vm, "derivedKeyAlgorithm.length is not provided");
             goto fail;
         }
@@ -1783,7 +1783,7 @@ njs_ext_derive_ecdh(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
 
     value = njs_vm_object_prop(vm, njs_arg(args, nargs, 1), &string_public,
                                &lvalue);
-    if (value == NULL) {
+    if (value == NULL || njs_value_is_undefined(value)) {
         njs_vm_type_error(vm, "ECDH algorithm.public is not provided");
         goto fail;
     }
@@ -1963,7 +1963,7 @@ njs_ext_derive(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
         }
 
         value = njs_vm_object_prop(vm, dobject, &string_length, &lvalue);
-        if (value == NULL) {
+        if (value == NULL || njs_value_is_undefined(value)) {
             njs_vm_type_error(vm, "derivedKeyAlgorithm.length is not provided");
             goto fail;
         }
@@ -2054,7 +2054,7 @@ njs_ext_derive(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
         }
 
         value = njs_vm_object_prop(vm, aobject, &string_salt, &lvalue);
-        if (value == NULL) {
+        if (value == NULL || njs_value_is_undefined(value)) {
             njs_vm_type_error(vm, "PBKDF2 algorithm.salt is not provided");
             goto fail;
         }
@@ -2071,7 +2071,7 @@ njs_ext_derive(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
         }
 
         value = njs_vm_object_prop(vm, aobject, &string_iterations, &lvalue);
-        if (value == NULL) {
+        if (value == NULL || njs_value_is_undefined(value)) {
             njs_vm_type_error(vm, "PBKDF2 algorithm.iterations is not "
                               "provided");
             goto fail;
@@ -2106,7 +2106,7 @@ njs_ext_derive(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
         }
 
         value = njs_vm_object_prop(vm, aobject, &string_salt, &lvalue);
-        if (value == NULL) {
+        if (value == NULL || njs_value_is_undefined(value)) {
             njs_vm_type_error(vm, "HKDF algorithm.salt is not provided");
             goto fail;
         }
@@ -2117,7 +2117,7 @@ njs_ext_derive(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
         }
 
         value = njs_vm_object_prop(vm, aobject, &string_info, &lvalue);
-        if (value == NULL) {
+        if (value == NULL || njs_value_is_undefined(value)) {
             njs_vm_type_error(vm, "HKDF algorithm.info is not provided");
             goto fail;
         }
@@ -4540,7 +4540,7 @@ njs_set_rsa_padding(njs_vm_t *vm, njs_value_t *options, EVP_PKEY *pkey,
 
     if (padding == RSA_PKCS1_PSS_PADDING) {
         value = njs_vm_object_prop(vm, options, &string_saltl, &lvalue);
-        if (njs_slow_path(value == NULL)) {
+        if (njs_slow_path(value == NULL || njs_value_is_undefined(value))) {
             njs_vm_type_error(vm, "RSA-PSS algorithm.saltLength is not "
                               "provided");
             return NJS_ERROR;
