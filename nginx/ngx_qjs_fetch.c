@@ -285,9 +285,9 @@ ngx_qjs_ext_fetch(JSContext *cx, JSValueConst this_val, int argc,
     ngx_js_request_t    *request;
     ngx_resolver_ctx_t  *rs;
 
-    external = JS_GetContextOpaque(cx);
-    ctx = ngx_qjs_external_ctx(cx, external);
-    if (ctx->engine == NULL) {
+    external = ngx_qjs_current_external(cx);
+    ctx = ngx_qjs_current_ctx(cx);
+    if (external == NULL || ctx == NULL || ctx->engine == NULL) {
         return JS_ThrowTypeError(cx, "async operations are not allowed "
                                     "during module initialization");
     }
@@ -959,7 +959,12 @@ ngx_qjs_request_ctor(JSContext *cx, ngx_qjs_fetch_object_t *object,
     request->method.len = 3;
     request->body.data = NULL;
     request->body.len = 0;
-    pool = ngx_qjs_external_pool(cx, JS_GetContextOpaque(cx));
+    if (ngx_qjs_current_external(cx) == NULL) {
+        JS_ThrowTypeError(cx, "external is not set");
+        return NGX_ERROR;
+    }
+
+    pool = ngx_qjs_external_pool(cx, ngx_qjs_current_external(cx));
 
     request->headers = JS_GetOpaque(object->header_value,
                                     NGX_QJS_CLASS_ID_FETCH_HEADERS);
@@ -1632,9 +1637,10 @@ ngx_qjs_fetch_alloc(JSContext *cx, ngx_pool_t *pool, ngx_log_t *log,
         goto fail;
     }
 
-    ctx = ngx_qjs_external_ctx(cx, JS_GetContextOpaque(cx));
+    ctx = ngx_qjs_current_ctx(cx);
 
     event->ctx = cx;
+    event->js_ctx = ctx;
     event->destructor = ngx_qjs_fetch_destructor;
     event->fd = ctx->event_id++;
     event->data = fetch;
@@ -1743,12 +1749,16 @@ ngx_qjs_fetch_done(ngx_qjs_fetch_t *fetch, JSValue retval, ngx_int_t rc)
 
         cx = fetch->cx;
         event = fetch->event;
+        ctx = event->js_ctx;
+        external = ngx_js_ctx_external(ctx);
 
-        rc = ngx_qjs_call(cx, action, &retval, 1);
+        rc = ngx_qjs_call(ctx, action, &retval, 1);
 
-        external = JS_GetContextOpaque(cx);
-        ctx = ngx_qjs_external_ctx(cx, external);
         ngx_js_del_event(ctx, event);
+
+        if (rc == NGX_OK && ngx_qjs_watch_retval(ctx) != NGX_OK) {
+            rc = NGX_ERROR;
+        }
 
         ngx_qjs_external_event_finalize(cx)(external, rc);
     }

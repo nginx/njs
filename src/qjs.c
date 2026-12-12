@@ -20,8 +20,7 @@ typedef struct {
 
 
 typedef struct {
-#define QJS_NJS_HOOK_EXIT      0
-    JSValue         hooks[1];
+    JSValue         hooks[QJS_NJS_HOOK_MAX];
 } qjs_njs_t;
 
 
@@ -63,6 +62,11 @@ static JSValue qjs_njs_on(JSContext *ctx, JSValueConst this_val, int argc,
 static void qjs_njs_mark(JSRuntime *rt, JSValueConst val,
     JS_MarkFunc *mark_func);
 static void qjs_njs_finalizer(JSRuntime *rt, JSValue val);
+#ifdef NJS_HAVE_QUICKJS_CONTINUATION_DATA
+static void qjs_continuation_mark(JSRuntime *rt, JSValueConst val,
+    JS_MarkFunc *mark_func);
+static void qjs_continuation_finalizer(JSRuntime *rt, JSValue val);
+#endif
 
 static JSValue qjs_process_env(JSContext *ctx, JSValueConst this_val);
 static JSValue qjs_process_kill(JSContext *ctx, JSValueConst this_val,
@@ -166,6 +170,15 @@ static JSClassDef qjs_njs_object_class = {
     "njsObject",
     .finalizer = NULL,
 };
+
+
+#ifdef NJS_HAVE_QUICKJS_CONTINUATION_DATA
+static JSClassDef qjs_continuation_class = {
+    "njsContinuation",
+    .finalizer = qjs_continuation_finalizer,
+    .gc_mark = qjs_continuation_mark,
+};
+#endif
 
 
 static JSClassDef qjs_text_decoder_class = {
@@ -378,16 +391,35 @@ qjs_njs(JSContext *ctx)
 JSValue
 qjs_call_exit_hook(JSContext *ctx)
 {
-    JSValue    hook, ret;
-    qjs_njs_t  *njs;
+    JSValue              hook, ret, *slot;
+    qjs_njs_t           *njs;
+#ifdef NJS_HAVE_QUICKJS_CONTINUATION_DATA
+    qjs_continuation_t  *cont;
+
+    cont = qjs_continuation_get(ctx);
+    if (cont != NULL) {
+        slot = &cont->hooks[QJS_NJS_HOOK_EXIT];
+        goto call;
+    }
+#endif
 
     njs = qjs_njs(ctx);
-    if (njs == NULL || !JS_IsFunction(ctx, njs->hooks[QJS_NJS_HOOK_EXIT])) {
+    if (njs == NULL) {
         return JS_UNDEFINED;
     }
 
-    hook = njs->hooks[QJS_NJS_HOOK_EXIT];
-    njs->hooks[QJS_NJS_HOOK_EXIT] = JS_UNDEFINED;
+    slot = &njs->hooks[QJS_NJS_HOOK_EXIT];
+
+#ifdef NJS_HAVE_QUICKJS_CONTINUATION_DATA
+call:
+#endif
+
+    if (!JS_IsFunction(ctx, *slot)) {
+        return JS_UNDEFINED;
+    }
+
+    hook = *slot;
+    *slot = JS_UNDEFINED;
 
     ret = JS_Call(ctx, hook, JS_UNDEFINED, 0, NULL);
 
@@ -406,19 +438,142 @@ qjs_call_exit_hook(JSContext *ctx)
 void
 qjs_clear_hooks(JSContext *ctx)
 {
-    unsigned   i;
-    qjs_njs_t  *njs;
+    unsigned             i;
+    JSValue             *hooks;
+    qjs_njs_t           *njs;
+#ifdef NJS_HAVE_QUICKJS_CONTINUATION_DATA
+    qjs_continuation_t  *cont;
+
+    cont = qjs_continuation_get(ctx);
+    if (cont != NULL) {
+        hooks = cont->hooks;
+        goto clear;
+    }
+#endif
 
     njs = qjs_njs(ctx);
     if (njs == NULL) {
         return;
     }
 
-    for (i = 0; i < njs_nitems(njs->hooks); i++) {
-        JS_FreeValue(ctx, njs->hooks[i]);
-        njs->hooks[i] = JS_UNDEFINED;
+    hooks = njs->hooks;
+
+#ifdef NJS_HAVE_QUICKJS_CONTINUATION_DATA
+clear:
+#endif
+
+    for (i = 0; i < QJS_NJS_HOOK_MAX; i++) {
+        JS_FreeValue(ctx, hooks[i]);
+        hooks[i] = JS_UNDEFINED;
     }
 }
+
+
+#ifdef NJS_HAVE_QUICKJS_CONTINUATION_DATA
+
+JSValue
+qjs_continuation_create(JSContext *ctx, void *data, void *external)
+{
+    JSValue              obj;
+    qjs_continuation_t  *cont;
+
+    obj = JS_NewObjectClass(ctx, QJS_CORE_CLASS_ID_CONTINUATION);
+    if (JS_IsException(obj)) {
+        return JS_EXCEPTION;
+    }
+
+    cont = js_mallocz(ctx, sizeof(qjs_continuation_t));
+    if (cont == NULL) {
+        JS_FreeValue(ctx, obj);
+        return JS_EXCEPTION;
+    }
+
+    cont->data = data;
+    cont->external = external;
+    cont->hooks[QJS_NJS_HOOK_EXIT] = JS_UNDEFINED;
+
+    JS_SetOpaque(obj, cont);
+
+    return obj;
+}
+
+
+qjs_continuation_t *
+qjs_continuation_get(JSContext *ctx)
+{
+    JSValue              val;
+    qjs_continuation_t  *cont;
+
+    val = JS_GetContinuationData(ctx);
+    if (!JS_IsObject(val)) {
+        JS_FreeValue(ctx, val);
+        return NULL;
+    }
+
+    cont = JS_GetOpaque(val, QJS_CORE_CLASS_ID_CONTINUATION);
+    JS_FreeValue(ctx, val);
+
+    return cont;
+}
+
+
+void
+qjs_continuation_detach(JSContext *ctx, JSValueConst val)
+{
+    unsigned             i;
+    qjs_continuation_t  *cont;
+
+    if (!JS_IsObject(val)) {
+        return;
+    }
+
+    cont = JS_GetOpaque(val, QJS_CORE_CLASS_ID_CONTINUATION);
+    if (cont == NULL) {
+        return;
+    }
+
+    cont->data = NULL;
+    cont->external = NULL;
+
+    for (i = 0; i < njs_nitems(cont->hooks); i++) {
+        JS_FreeValue(ctx, cont->hooks[i]);
+        cont->hooks[i] = JS_UNDEFINED;
+    }
+}
+
+
+static void
+qjs_continuation_mark(JSRuntime *rt, JSValueConst val, JS_MarkFunc *mark_func)
+{
+    unsigned             i;
+    qjs_continuation_t  *cont;
+
+    cont = JS_GetOpaque(val, QJS_CORE_CLASS_ID_CONTINUATION);
+    if (cont != NULL) {
+        for (i = 0; i < njs_nitems(cont->hooks); i++) {
+            JS_MarkValue(rt, cont->hooks[i], mark_func);
+        }
+    }
+}
+
+
+static void
+qjs_continuation_finalizer(JSRuntime *rt, JSValue val)
+{
+    unsigned             i;
+    qjs_continuation_t  *cont;
+
+    cont = JS_GetOpaque(val, QJS_CORE_CLASS_ID_CONTINUATION);
+    if (cont != NULL) {
+        for (i = 0; i < njs_nitems(cont->hooks); i++) {
+            JS_FreeValueRT(rt, cont->hooks[i]);
+        }
+
+        js_free_rt(rt, cont);
+    }
+}
+
+#endif
 
 
 static int
@@ -443,6 +598,14 @@ qjs_add_intrinsic_njs(JSContext *cx, JSValueConst global)
     {
         return -1;
     }
+
+#ifdef NJS_HAVE_QUICKJS_CONTINUATION_DATA
+    if (JS_NewClass(JS_GetRuntime(cx), QJS_CORE_CLASS_ID_CONTINUATION,
+                    &qjs_continuation_class) < 0)
+    {
+        return -1;
+    }
+#endif
 
     proto = JS_NewObject(cx);
     if (JS_IsException(proto)) {
@@ -515,9 +678,12 @@ static JSValue
 qjs_njs_on(JSContext *ctx, JSValueConst this_val, int argc,
     JSValueConst *argv)
 {
-    unsigned   i, n;
-    qjs_njs_t  *njs;
-    njs_str_t  name;
+    unsigned             i, n;
+    qjs_njs_t           *njs;
+    njs_str_t            name;
+#ifdef NJS_HAVE_QUICKJS_CONTINUATION_DATA
+    qjs_continuation_t  *cont;
+#endif
 
     static const njs_str_t hooks[] = {
         njs_str("exit"),
@@ -556,6 +722,15 @@ qjs_njs_on(JSContext *ctx, JSValueConst this_val, int argc,
         JS_ThrowTypeError(ctx, "callback is not a function or null");
         return JS_EXCEPTION;
     }
+
+#ifdef NJS_HAVE_QUICKJS_CONTINUATION_DATA
+    cont = qjs_continuation_get(ctx);
+    if (cont != NULL) {
+        JS_FreeValue(ctx, cont->hooks[i]);
+        cont->hooks[i] = JS_DupValue(ctx, argv[1]);
+        return JS_UNDEFINED;
+    }
+#endif
 
     JS_FreeValue(ctx, njs->hooks[i]);
     njs->hooks[i] = JS_DupValue(ctx, argv[1]);

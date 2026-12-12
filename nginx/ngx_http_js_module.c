@@ -6359,12 +6359,13 @@ ngx_http_qjs_ext_parent(JSContext *cx, JSValueConst this_val)
         return JS_EXCEPTION;
     }
 
-    if (r->parent == NULL || r->parent != JS_GetContextOpaque(cx)) {
+    if (r->parent == NULL || r->parent != ngx_qjs_current_external(cx)) {
         return JS_UNDEFINED;
     }
 
     ctx = ngx_http_get_module_ctx(r->parent, ngx_http_js_module);
-    if (ctx == NULL || ctx->engine == NULL
+    if (ctx == NULL || ctx != (ngx_http_js_ctx_t *) ngx_qjs_current_ctx(cx)
+        || ctx->engine == NULL
         || ctx->engine->type != NGX_ENGINE_QJS
         || ctx->engine->u.qjs.ctx != cx)
     {
@@ -6568,17 +6569,28 @@ ngx_http_qjs_body_resolve(ngx_http_request_t *r, ngx_http_js_ctx_t *ctx,
     if (JS_IsException(result)) {
         result = JS_GetException(cx);
 
-        rc = ngx_qjs_call(cx, ev->args[1], &result, 1);
+        rc = ngx_qjs_call((ngx_js_ctx_t *) ctx, ev->args[1], &result, 1);
 
         JS_FreeValue(cx, result);
         ngx_js_del_event(ctx, ev);
+
+        if (rc == NGX_OK
+            && ngx_qjs_watch_retval((ngx_js_ctx_t *) ctx) != NGX_OK)
+        {
+            return NGX_ERROR;
+        }
+
         return rc;
     }
 
-    rc = ngx_qjs_call(cx, ev->function, &result, 1);
+    rc = ngx_qjs_call((ngx_js_ctx_t *) ctx, ev->function, &result, 1);
 
     JS_FreeValue(cx, result);
     ngx_js_del_event(ctx, ev);
+
+    if (rc == NGX_OK && ngx_qjs_watch_retval((ngx_js_ctx_t *) ctx) != NGX_OK) {
+        return NGX_ERROR;
+    }
 
     return rc;
 }
@@ -6602,7 +6614,7 @@ ngx_http_qjs_ext_read_request_body(JSContext *cx, JSValueConst this_val,
 
     r = req->opaque.external;
 
-    if (r != JS_GetContextOpaque(cx)) {
+    if (r != ngx_qjs_current_external(cx)) {
         return JS_ThrowTypeError(cx, "cannot read body of another request");
     }
 
@@ -6762,7 +6774,7 @@ ngx_http_qjs_ext_read_request_form(JSContext *cx, JSValueConst this_val,
 
     r = req->opaque.external;
 
-    if (r != JS_GetContextOpaque(cx)) {
+    if (r != ngx_qjs_current_external(cx)) {
         return JS_ThrowTypeError(cx, "cannot read body of another request");
     }
 
@@ -7431,7 +7443,7 @@ ngx_http_qjs_ext_set_return_value(JSContext *cx, JSValueConst this_val,
         return JS_EXCEPTION;
     }
 
-    if (r != JS_GetContextOpaque(cx)) {
+    if (r != ngx_qjs_current_external(cx)) {
         return JS_ThrowTypeError(cx,
                                 "cannot set return value for another request");
     }
@@ -7516,10 +7528,14 @@ ngx_http_qjs_subrequest_done(ngx_http_request_t *r, void *data, ngx_int_t rc)
         return NGX_ERROR;
     }
 
-    rc = ngx_qjs_call(cx, event->function, &reply, 1);
+    rc = ngx_qjs_call((ngx_js_ctx_t *) ctx, event->function, &reply, 1);
 
     JS_FreeValue(cx, reply);
     ngx_js_del_event(ctx, event);
+
+    if (rc == NGX_OK && ngx_qjs_watch_retval((ngx_js_ctx_t *) ctx) != NGX_OK) {
+        return NGX_ERROR;
+    }
 
     /*
      * Using direct ngx_http_post_request() and not ngx_http_js_event_finalize()
@@ -7575,12 +7591,19 @@ ngx_http_qjs_ext_subrequest(JSContext *cx, JSValueConst this_val,
         return JS_EXCEPTION;
     }
 
-    ctx = (ngx_http_js_ctx_t *) ngx_qjs_external_ctx(cx,
-                                                   JS_GetContextOpaque(cx));
-
     if (r->subrequest_in_memory) {
         return JS_ThrowTypeError(cx, "subrequest can only be created for "
                                      "the primary request");
+    }
+
+    if (r != ngx_qjs_current_external(cx)) {
+        return JS_ThrowTypeError(cx, "cannot create subrequest for "
+                                     "another request");
+    }
+
+    ctx = (ngx_http_js_ctx_t *) ngx_qjs_current_ctx(cx);
+    if (ctx == NULL) {
+        return JS_ThrowTypeError(cx, "request context is not available");
     }
 
     if (ngx_qjs_string(cx, r->pool, argv[0], &uri) != NGX_OK) {

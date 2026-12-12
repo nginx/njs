@@ -251,6 +251,16 @@ typedef struct {
     ngx_uint_t                   references;
     unsigned                     alive:1;
 } ngx_qjs_owner_t;
+
+
+typedef struct {
+    JSContext                   *ctx;
+    ngx_uint_t                   references;
+#if (NJS_HAVE_QUICKJS_CONTINUATION_DATA)
+    ngx_queue_t                  engines;
+#endif
+    unsigned                     retired:1;
+} ngx_qjs_instance_t;
 #endif
 
 
@@ -302,6 +312,13 @@ struct ngx_engine_s {
 #if (NJS_HAVE_QUICKJS)
         struct {
             JSContext          *ctx;
+            ngx_qjs_instance_t *shared;
+            void               *external;
+            ngx_js_ctx_t       *js_ctx;
+#if (NJS_HAVE_QUICKJS_CONTINUATION_DATA)
+            JSValue             token;
+            ngx_queue_t         link;
+#endif
         } qjs;
 #endif
     } u;
@@ -412,6 +429,7 @@ struct ngx_qjs_event_s {
     void               (*destructor)(ngx_qjs_event_t *event);
     ngx_event_t          ev;
     void                *data;
+    ngx_js_ctx_t        *js_ctx;
 };
 
 #define ngx_qjs_arg(val) (((ngx_qjs_value_t *) &(val))->value)
@@ -419,8 +437,11 @@ ngx_engine_t *ngx_qjs_clone(ngx_js_ctx_t *ctx, ngx_js_loc_conf_t *cf,
     void *external);
 void ngx_engine_qjs_destroy(ngx_engine_t *e, ngx_js_ctx_t *ctx,
     ngx_js_loc_conf_t *conf);
-ngx_int_t ngx_qjs_call(JSContext *cx, JSValue function, JSValue *argv,
+ngx_int_t ngx_qjs_call(ngx_js_ctx_t *ctx, JSValue function, JSValue *argv,
     int argc);
+void *ngx_qjs_current_external(JSContext *cx);
+ngx_js_ctx_t *ngx_qjs_current_ctx(JSContext *cx);
+ngx_int_t ngx_qjs_watch_retval(ngx_js_ctx_t *ctx);
 ngx_int_t ngx_qjs_log_exception(ngx_engine_t *e, ngx_log_t *log,
     const char *txt);
 ngx_int_t ngx_qjs_integer(JSContext *cx, JSValueConst val, ngx_int_t *n);

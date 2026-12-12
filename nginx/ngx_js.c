@@ -81,8 +81,11 @@ static void *ngx_engine_qjs_external(ngx_engine_t *engine);
 static ngx_int_t ngx_engine_qjs_pending(ngx_engine_t *engine);
 static ngx_int_t ngx_engine_qjs_string(ngx_engine_t *e,
     njs_opaque_value_t *value, ngx_str_t *str);
+static void ngx_qjs_enter(ngx_engine_t *e, JSValue *saved);
+static void ngx_qjs_leave(ngx_engine_t *e, JSValue saved);
+static void ngx_qjs_instance_release(ngx_qjs_instance_t *inst);
 static void ngx_qjs_clear_events(ngx_js_ctx_t *ctx);
-static void ngx_qjs_detach_ctx(ngx_js_ctx_t *ctx, JSContext *cx);
+static void ngx_qjs_detach_ctx(ngx_js_ctx_t *ctx, ngx_engine_t *e);
 static void ngx_qjs_clear_timer(ngx_qjs_event_t *event);
 
 static JSValue ngx_qjs_process_getter(JSContext *ctx, JSValueConst this_val);
@@ -953,20 +956,15 @@ ngx_js_clone_abort(ngx_js_ctx_t *ctx, ngx_engine_t *engine)
     }
 
 #if (NJS_HAVE_QUICKJS)
-    JSRuntime  *rt;
-    JSContext  *cx;
-
     ngx_qjs_clear_events(ctx);
-    cx = engine->u.qjs.ctx;
 
-    if (cx != NULL) {
-        rt = JS_GetRuntime(cx);
-
-        JS_SetHostPromiseRejectionTracker(rt, NULL, NULL);
-        ngx_qjs_detach_ctx(ctx, cx);
-
-        JS_FreeContext(cx);
-        JS_FreeRuntime(rt);
+    if (engine->u.qjs.ctx != NULL) {
+#if !(NJS_HAVE_QUICKJS_CONTINUATION_DATA)
+        JS_SetHostPromiseRejectionTracker(JS_GetRuntime(engine->u.qjs.ctx),
+                                          NULL, NULL);
+#endif
+        ngx_qjs_detach_ctx(ctx, engine);
+        ngx_qjs_instance_release(engine->u.qjs.shared);
     }
 
     njs_mp_destroy(engine->pool);
@@ -976,13 +974,107 @@ ngx_js_clone_abort(ngx_js_ctx_t *ctx, ngx_engine_t *engine)
 
 #if (NJS_HAVE_QUICKJS)
 
+static void
+ngx_qjs_enter(ngx_engine_t *e, JSValue *saved)
+{
+#if (NJS_HAVE_QUICKJS_CONTINUATION_DATA)
+    JSContext  *cx;
+
+    cx = e->u.qjs.ctx;
+    *saved = JS_GetContinuationData(cx);
+    JS_SetContinuationData(cx, JS_DupValue(cx, e->u.qjs.token));
+#else
+    (void) e;
+    *saved = JS_UNDEFINED;
+#endif
+}
+
+
+static void
+ngx_qjs_leave(ngx_engine_t *e, JSValue saved)
+{
+#if (NJS_HAVE_QUICKJS_CONTINUATION_DATA)
+    JS_SetContinuationData(e->u.qjs.ctx, saved);
+#else
+    (void) e;
+    (void) saved;
+#endif
+}
+
+
+void *
+ngx_qjs_current_external(JSContext *cx)
+{
+#if (NJS_HAVE_QUICKJS_CONTINUATION_DATA)
+    qjs_continuation_t  *cont;
+
+    cont = qjs_continuation_get(cx);
+    if (cont != NULL) {
+        return cont->external;
+    }
+
+    return NULL;
+#else
+    return JS_GetContextOpaque(cx);
+#endif
+}
+
+
+ngx_js_ctx_t *
+ngx_qjs_current_ctx(JSContext *cx)
+{
+#if (NJS_HAVE_QUICKJS_CONTINUATION_DATA)
+    qjs_continuation_t  *cont;
+
+    cont = qjs_continuation_get(cx);
+    if (cont != NULL) {
+        return cont->data;
+    }
+
+    return NULL;
+#else
+    void  *external;
+
+    external = JS_GetContextOpaque(cx);
+    if (external == NULL) {
+        return NULL;
+    }
+
+    return ngx_qjs_external_ctx(cx, external);
+#endif
+}
+
+
+static void
+ngx_qjs_instance_release(ngx_qjs_instance_t *inst)
+{
+    JSRuntime  *rt;
+
+    if (inst == NULL) {
+        return;
+    }
+
+    njs_assert(inst->references != 0);
+
+    if (--inst->references == 0) {
+        rt = JS_GetRuntime(inst->ctx);
+        JS_FreeContext(inst->ctx);
+        JS_FreeRuntime(rt);
+        ngx_free(inst);
+    }
+}
+
+
 static ngx_int_t
 ngx_qjs_execute_pending_jobs(JSContext *cx, ngx_log_t *log)
 {
     int          rc;
     JSValue      value;
+    ngx_int_t    ret;
     JSContext   *cx1;
     const char  *exception;
+
+    ret = NGX_OK;
 
     for ( ;; ) {
         rc = JS_ExecutePendingJob(JS_GetRuntime(cx), &cx1);
@@ -991,20 +1083,20 @@ ngx_qjs_execute_pending_jobs(JSContext *cx, ngx_log_t *log)
                 break;
             }
 
-            value = JS_GetException(cx);
-            exception = JS_ToCString(cx, value);
-            JS_FreeValue(cx, value);
+            value = JS_GetException(cx1);
+            exception = JS_ToCString(cx1, value);
+            JS_FreeValue(cx1, value);
 
             ngx_log_error(NGX_LOG_ERR, log, 0, "js job exception: %s",
                           exception);
 
-            JS_FreeCString(cx, exception);
+            JS_FreeCString(cx1, exception);
 
-            return NGX_ERROR;
+            ret = NGX_ERROR;
         }
     }
 
-    return NGX_OK;
+    return ret;
 }
 
 
@@ -1104,7 +1196,7 @@ ngx_engine_qjs_compile(ngx_js_loc_conf_t *conf, ngx_log_t *log, u_char *start,
 ngx_engine_t *
 ngx_qjs_clone(ngx_js_ctx_t *ctx, ngx_js_loc_conf_t *cf, void *external)
 {
-    JSValue               rv;
+    JSValue               rv, saved;
     njs_mp_t             *mp;
     uint32_t              i, length;
     ngx_int_t             rc;
@@ -1112,6 +1204,7 @@ ngx_qjs_clone(ngx_js_ctx_t *ctx, ngx_js_loc_conf_t *cf, void *external)
     JSContext            *cx;
     qjs_module_t         *mod;
     ngx_engine_t         *engine;
+    ngx_qjs_instance_t   *inst;
     ngx_js_code_entry_t  *pc;
 
     mp = njs_mp_fast_create(2 * getpagesize(), 128, 512, 16);
@@ -1128,11 +1221,54 @@ ngx_qjs_clone(ngx_js_ctx_t *ctx, ngx_js_loc_conf_t *cf, void *external)
     memcpy(engine, cf->engine, sizeof(ngx_engine_t));
     engine->pool = mp;
     engine->u.qjs.ctx = NULL;
+    engine->u.qjs.shared = NULL;
+    engine->u.qjs.external = external;
+    engine->u.qjs.js_ctx = ctx;
+#if (NJS_HAVE_QUICKJS_CONTINUATION_DATA)
+    engine->u.qjs.token = JS_UNDEFINED;
+    ngx_queue_init(&engine->u.qjs.link);
+#endif
     ctx->conf = cf;
 
+#if (NJS_HAVE_QUICKJS_CONTINUATION_DATA)
+    if (cf->reuse != 0 && cf->engine->u.qjs.shared != NULL) {
+        inst = cf->engine->u.qjs.shared;
+        inst->references++;
+
+        cx = inst->ctx;
+        engine->u.qjs.ctx = cx;
+        engine->u.qjs.shared = inst;
+
+        engine->u.qjs.token = qjs_continuation_create(cx, ctx, external);
+        if (JS_IsException(engine->u.qjs.token)) {
+            ngx_qjs_log_exception(engine, ctx->log, "continuation exception");
+            goto failed;
+        }
+
+        ngx_queue_insert_tail(&inst->engines, &engine->u.qjs.link);
+
+        ngx_log_debug1(NGX_LOG_DEBUG_HTTP, ctx->log, 0,
+                       "js shared context: %p", cx);
+
+        return engine;
+    }
+#else
     if (cf->reuse_queue != NULL) {
         engine->u.qjs.ctx = ngx_js_queue_pop(cf->reuse_queue);
         if (engine->u.qjs.ctx != NULL) {
+            inst = ngx_calloc(sizeof(ngx_qjs_instance_t), ctx->log);
+            if (inst == NULL) {
+                rt = JS_GetRuntime(engine->u.qjs.ctx);
+                JS_FreeContext(engine->u.qjs.ctx);
+                JS_FreeRuntime(rt);
+                engine->u.qjs.ctx = NULL;
+                goto failed;
+            }
+
+            inst->ctx = engine->u.qjs.ctx;
+            inst->references = 1;
+            engine->u.qjs.shared = inst;
+
             ngx_log_debug1(NGX_LOG_DEBUG_HTTP, ctx->log, 0,
                            "js reused context: %p", engine->u.qjs.ctx);
             JS_SetContextOpaque(engine->u.qjs.ctx, external);
@@ -1143,9 +1279,16 @@ ngx_qjs_clone(ngx_js_ctx_t *ctx, ngx_js_loc_conf_t *cf, void *external)
             return engine;
         }
     }
+#endif
+
+    inst = ngx_calloc(sizeof(ngx_qjs_instance_t), ctx->log);
+    if (inst == NULL) {
+        goto failed;
+    }
 
     rt = JS_NewRuntime();
     if (rt == NULL) {
+        ngx_free(inst);
         goto failed;
     }
 
@@ -1155,13 +1298,36 @@ ngx_qjs_clone(ngx_js_ctx_t *ctx, ngx_js_loc_conf_t *cf, void *external)
     cx = qjs_new_context(rt, JS_GetContextOpaque(cf->engine->u.qjs.ctx));
     if (cx == NULL) {
         JS_FreeRuntime(rt);
+        ngx_free(inst);
         goto failed;
     }
 
-    engine->u.qjs.ctx = cx;
-    JS_SetContextOpaque(cx, external);
+    inst->ctx = cx;
+    inst->references = 1;
+    inst->retired = (cf->reuse == 0);
+#if (NJS_HAVE_QUICKJS_CONTINUATION_DATA)
+    ngx_queue_init(&inst->engines);
+#endif
 
+    engine->u.qjs.ctx = cx;
+    engine->u.qjs.shared = inst;
+
+#if (NJS_HAVE_QUICKJS_CONTINUATION_DATA)
+    JS_SetHostPromiseRejectionTracker(rt, ngx_qjs_rejection_tracker, inst);
+
+    engine->u.qjs.token = qjs_continuation_create(cx, ctx, external);
+    if (JS_IsException(engine->u.qjs.token)) {
+        ngx_qjs_log_exception(engine, ctx->log, "continuation exception");
+        goto failed;
+    }
+
+    ngx_queue_insert_tail(&inst->engines, &engine->u.qjs.link);
+#else
+    JS_SetContextOpaque(cx, external);
     JS_SetHostPromiseRejectionTracker(rt, ngx_qjs_rejection_tracker, ctx);
+#endif
+
+    ngx_qjs_enter(engine, &saved);
 
     if (engine->native_modules != NULL) {
         mod = engine->native_modules->start;
@@ -1171,6 +1337,7 @@ ngx_qjs_clone(ngx_js_ctx_t *ctx, ngx_js_loc_conf_t *cf, void *external)
             if (mod[i].init(cx, mod[i].name) == NULL) {
                 ngx_log_error(NGX_LOG_ERR, ctx->log, 0,
                               "js native module init failed: %s", mod[i].name);
+                ngx_qjs_leave(engine, saved);
                 goto failed;
             }
         }
@@ -1185,6 +1352,7 @@ ngx_qjs_clone(ngx_js_ctx_t *ctx, ngx_js_loc_conf_t *cf, void *external)
                            JS_READ_OBJ_BYTECODE);
         if (JS_IsException(rv)) {
             ngx_qjs_log_exception(engine, ctx->log, "load module exception");
+            ngx_qjs_leave(engine, saved);
             goto failed;
         }
 
@@ -1197,6 +1365,7 @@ ngx_qjs_clone(ngx_js_ctx_t *ctx, ngx_js_loc_conf_t *cf, void *external)
     if (JS_ResolveModule(cx, rv) < 0) {
         ngx_log_error(NGX_LOG_ERR, ctx->log, 0, "js resolve module failed");
         JS_FreeValue(cx, rv);
+        ngx_qjs_leave(engine, saved);
         goto failed;
     }
 
@@ -1204,6 +1373,7 @@ ngx_qjs_clone(ngx_js_ctx_t *ctx, ngx_js_loc_conf_t *cf, void *external)
 
     if (JS_IsException(rv)) {
         ngx_qjs_log_exception(engine, ctx->log, "eval exception");
+        ngx_qjs_leave(engine, saved);
         goto failed;
     }
 
@@ -1211,6 +1381,7 @@ ngx_qjs_clone(ngx_js_ctx_t *ctx, ngx_js_loc_conf_t *cf, void *external)
     if (rc == NGX_ERROR || JS_IsException(rv)) {
         JS_FreeValue(cx, rv);
         ngx_qjs_log_exception(engine, ctx->log, "await exception");
+        ngx_qjs_leave(engine, saved);
         goto failed;
     }
 
@@ -1218,10 +1389,20 @@ ngx_qjs_clone(ngx_js_ctx_t *ctx, ngx_js_loc_conf_t *cf, void *external)
         JS_FreeValue(cx, rv);
         ngx_log_error(NGX_LOG_ERR, ctx->log, 0,
                       "js top-level await is not settled");
+        ngx_qjs_leave(engine, saved);
         goto failed;
     }
 
     JS_FreeValue(cx, rv);
+
+    ngx_qjs_leave(engine, saved);
+
+#if (NJS_HAVE_QUICKJS_CONTINUATION_DATA)
+    if (cf->reuse != 0 && cf->engine->u.qjs.shared == NULL) {
+        cf->engine->u.qjs.shared = inst;
+        inst->references++;
+    }
+#endif
 
     return engine;
 
@@ -1237,17 +1418,20 @@ static ngx_int_t
 ngx_engine_qjs_call(ngx_js_ctx_t *ctx, ngx_str_t *fname,
     njs_opaque_value_t *args, njs_uint_t nargs)
 {
-    JSValue     fn, val;
+    JSValue     fn, val, saved;
     ngx_int_t   rc;
     JSContext  *cx;
 
     cx = ctx->engine->u.qjs.ctx;
+
+    ngx_qjs_enter(ctx->engine, &saved);
 
     fn = ngx_qjs_value(cx, fname);
     if (!JS_IsFunction(cx, fn)) {
         JS_FreeValue(cx, fn);
         ngx_log_error(NGX_LOG_ERR, ctx->log, 0, "js function \"%V\" not found",
                       fname);
+        ngx_qjs_leave(ctx->engine, saved);
 
         return NGX_ERROR;
     }
@@ -1256,6 +1440,7 @@ ngx_engine_qjs_call(ngx_js_ctx_t *ctx, ngx_str_t *fname,
     JS_FreeValue(cx, fn);
     if (JS_IsException(val)) {
         ngx_qjs_log_exception(ctx->engine, ctx->log, "call exception");
+        ngx_qjs_leave(ctx->engine, saved);
 
         return NGX_ERROR;
     }
@@ -1266,8 +1451,20 @@ ngx_engine_qjs_call(ngx_js_ctx_t *ctx, ngx_str_t *fname,
     rc = ngx_qjs_await(cx, ctx->log, &ngx_qjs_arg(ctx->retval));
     if (rc == NGX_ERROR) {
         ngx_qjs_log_exception(ctx->engine, ctx->log, "await exception");
+        ngx_qjs_leave(ctx->engine, saved);
         return NGX_ERROR;
     }
+
+    if (JS_IsException(ngx_qjs_arg(ctx->retval))) {
+        JS_FreeValue(cx, JS_GetException(cx));
+    }
+
+    if (ngx_qjs_watch_retval(ctx) != NGX_OK) {
+        ngx_qjs_leave(ctx->engine, saved);
+        return NGX_ERROR;
+    }
+
+    ngx_qjs_leave(ctx->engine, saved);
 
     return njs_rbtree_is_empty(&ctx->waiting_events) ? NGX_OK : NGX_AGAIN;
 }
@@ -1276,13 +1473,19 @@ ngx_engine_qjs_call(ngx_js_ctx_t *ctx, ngx_str_t *fname,
 static void *
 ngx_engine_qjs_external(ngx_engine_t *e)
 {
-    return JS_GetContextOpaque(e->u.qjs.ctx);
+    return e->u.qjs.external;
 }
 
 
 static ngx_int_t
 ngx_engine_qjs_pending(ngx_engine_t *e)
 {
+#if (NJS_HAVE_QUICKJS_CONTINUATION_DATA)
+    if (e->u.qjs.shared != NULL && !e->u.qjs.shared->retired) {
+        return 0;
+    }
+#endif
+
     return JS_IsJobPending(JS_GetRuntime(e->u.qjs.ctx));
 }
 
@@ -1291,15 +1494,29 @@ static ngx_int_t
 ngx_engine_qjs_string(ngx_engine_t *e, njs_opaque_value_t *value,
     ngx_str_t *str)
 {
-    return ngx_qjs_dump_obj(e->u.qjs.ctx, ngx_qjs_arg(*value), str);
+    JSValue    saved;
+    ngx_int_t  rc;
+
+    ngx_qjs_enter(e, &saved);
+
+    rc = ngx_qjs_dump_obj(e->u.qjs.ctx, ngx_qjs_arg(*value), str);
+
+    ngx_qjs_leave(e, saved);
+
+    return rc;
 }
 
 
 static void
-ngx_qjs_detach_ctx(ngx_js_ctx_t *ctx, JSContext *cx)
+ngx_qjs_detach_ctx(ngx_js_ctx_t *ctx, ngx_engine_t *e)
 {
-    JSClassID        class_id;
-    ngx_js_opaque_t  *opaque;
+    uint32_t                    i;
+    JSClassID                   class_id;
+    JSContext                  *cx;
+    ngx_js_opaque_t            *opaque;
+    ngx_js_rejected_promise_t  *rejected_promise;
+
+    cx = e->u.qjs.ctx;
 
     if (JS_IsObject(ngx_qjs_arg(ctx->args[0]))) {
         class_id = JS_GetClassID(ngx_qjs_arg(ctx->args[0]));
@@ -1314,13 +1531,39 @@ ngx_qjs_detach_ctx(ngx_js_ctx_t *ctx, JSContext *cx)
         }
     }
 
+    if (ctx->rejected_promises != NULL) {
+        rejected_promise = ctx->rejected_promises->start;
+
+        for (i = 0; i < ctx->rejected_promises->items; i++) {
+            JS_FreeValue(cx, ngx_qjs_arg(rejected_promise[i].promise));
+            JS_FreeValue(cx, ngx_qjs_arg(rejected_promise[i].message));
+        }
+
+        njs_arr_destroy(ctx->rejected_promises);
+        ctx->rejected_promises = NULL;
+    }
+
     JS_FreeValue(cx, ngx_qjs_arg(ctx->args[0]));
     JS_FreeValue(cx, ngx_qjs_arg(ctx->retval));
 
     ngx_qjs_arg(ctx->args[0]) = JS_UNDEFINED;
     ngx_qjs_arg(ctx->retval) = JS_UNDEFINED;
 
+#if (NJS_HAVE_QUICKJS_CONTINUATION_DATA)
+    if (!ngx_queue_empty(&e->u.qjs.link)) {
+        ngx_queue_remove(&e->u.qjs.link);
+        ngx_queue_init(&e->u.qjs.link);
+    }
+
+    qjs_continuation_detach(cx, e->u.qjs.token);
+    JS_FreeValue(cx, e->u.qjs.token);
+    e->u.qjs.token = JS_UNDEFINED;
+#else
     JS_SetContextOpaque(cx, NULL);
+#endif
+
+    e->u.qjs.external = NULL;
+    e->u.qjs.js_ctx = NULL;
 }
 
 
@@ -1348,6 +1591,7 @@ ngx_qjs_clear_events(ngx_js_ctx_t *ctx)
 }
 
 
+#if !(NJS_HAVE_QUICKJS_CONTINUATION_DATA)
 static void
 ngx_js_cleanup_reuse_ctx(void *data)
 {
@@ -1367,68 +1611,121 @@ ngx_js_cleanup_reuse_ctx(void *data)
         JS_FreeRuntime(rt);
     }
 }
+#endif
 
 
 void
 ngx_engine_qjs_destroy(ngx_engine_t *e, ngx_js_ctx_t *ctx,
     ngx_js_loc_conf_t *conf)
 {
-    JSValue               ret;
+    JSValue               ret, saved;
     uint32_t              i, length;
     JSRuntime            *rt;
     JSContext            *cx;
     ngx_uint_t            reusable;
     JSMemoryUsage         stats;
-    ngx_pool_cleanup_t   *cln;
+    ngx_qjs_instance_t   *inst;
     ngx_js_code_entry_t  *pc;
+#if !(NJS_HAVE_QUICKJS_CONTINUATION_DATA)
+    ngx_pool_cleanup_t   *cln;
+#endif
 
     cx = e->u.qjs.ctx;
     reusable = 1;
 
-    if (ctx != NULL) {
-        ret = qjs_call_exit_hook(cx);
-        if (JS_IsException(ret)) {
-            ngx_qjs_log_exception(e, ctx->log, "exit hook exception");
+    if (ctx == NULL) {
+#if (NJS_HAVE_QUICKJS_CONTINUATION_DATA)
+        if (e->u.qjs.shared != NULL) {
+            inst = e->u.qjs.shared;
+            e->u.qjs.shared = NULL;
+            inst->retired = 1;
+            ngx_qjs_instance_release(inst);
+        }
+#endif
+
+        if (e->precompiled != NULL) {
+            pc = e->precompiled->start;
+            length = e->precompiled->items;
+
+            for (i = 0; i < length; i++) {
+                js_free(cx, pc[i].code);
+            }
         }
 
-        if (ngx_qjs_execute_pending_jobs(cx, ctx->log) != NGX_OK) {
-            reusable = 0;
-        }
+        njs_mp_destroy(e->pool);
 
-        JS_SetHostPromiseRejectionTracker(JS_GetRuntime(cx), NULL, NULL);
+        rt = JS_GetRuntime(cx);
+        JS_FreeContext(cx);
+        JS_FreeRuntime(rt);
 
-        /*
-         * Logging can run user code that starts asynchronous work,
-         * clearing events after it releases such work.
-         */
+        return;
+    }
 
-        if (ngx_qjs_unhandled_rejection(ctx)) {
-            ngx_qjs_log_exception(e, ctx->log, "unhandled rejection");
-        }
+    inst = e->u.qjs.shared;
 
-        qjs_clear_hooks(cx);
-        ngx_qjs_clear_events(ctx);
+    ngx_qjs_enter(e, &saved);
 
-        ngx_qjs_detach_ctx(ctx, cx);
+    ret = qjs_call_exit_hook(cx);
+    if (JS_IsException(ret)) {
+        ngx_qjs_log_exception(e, ctx->log, "exit hook exception");
+    }
 
-        if (JS_IsJobPending(JS_GetRuntime(cx))) {
-            ngx_log_error(NGX_LOG_ERR, ctx->log, 0,
-                          "js pending jobs after context teardown, "
-                          "not reusing context");
-            reusable = 0;
-        }
+    if (ngx_qjs_execute_pending_jobs(cx, ctx->log) != NGX_OK) {
+        reusable = 0;
+    }
 
-    } else if (e->precompiled != NULL) {
-        pc = e->precompiled->start;
-        length = e->precompiled->items;
+#if !(NJS_HAVE_QUICKJS_CONTINUATION_DATA)
+    JS_SetHostPromiseRejectionTracker(JS_GetRuntime(cx), NULL, NULL);
+#endif
 
-        for (i = 0; i < length; i++) {
-            js_free(cx, pc[i].code);
-        }
+    /*
+     * Logging can run user code that starts asynchronous work,
+     * clearing events after it releases such work.
+     */
+
+    if (ngx_qjs_unhandled_rejection(ctx)) {
+        ngx_qjs_log_exception(e, ctx->log, "unhandled rejection");
+    }
+
+    qjs_clear_hooks(cx);
+    ngx_qjs_clear_events(ctx);
+
+    ngx_qjs_detach_ctx(ctx, e);
+
+    ngx_qjs_leave(e, saved);
+
+    if (JS_IsJobPending(JS_GetRuntime(cx))) {
+        ngx_log_error(NGX_LOG_ERR, ctx->log, 0,
+                      "js pending jobs after context teardown, "
+                      "not reusing context");
+        reusable = 0;
     }
 
     njs_mp_destroy(e->pool);
 
+#if (NJS_HAVE_QUICKJS_CONTINUATION_DATA)
+    if (conf != NULL && conf->reuse != 0 && !inst->retired) {
+        if (reusable && (ngx_random() & 0xff) == 1) {
+            JS_ComputeMemoryUsage(JS_GetRuntime(cx), &stats);
+
+            if ((size_t) stats.malloc_size > conf->reuse_max_size) {
+                ngx_log_error(NGX_LOG_WARN, ctx->log, 0,
+                              "js remaining memory usage of the context "
+                              "exceeds \"js_context_reuse_max_size\" limit: %L"
+                              ", not reusing it", stats.malloc_size);
+                reusable = 0;
+            }
+        }
+
+        if (!reusable && conf->engine->u.qjs.shared == inst) {
+            conf->engine->u.qjs.shared = NULL;
+            inst->retired = 1;
+            ngx_qjs_instance_release(inst);
+        }
+    }
+
+    ngx_qjs_instance_release(inst);
+#else
     if (conf != NULL && conf->reuse != 0 && reusable) {
         if (conf->reuse_queue == NULL) {
             conf->reuse_queue = ngx_js_queue_create(ngx_cycle->pool,
@@ -1446,17 +1743,6 @@ ngx_engine_qjs_destroy(ngx_engine_t *e, ngx_js_ctx_t *ctx,
             cln->data = conf->reuse_queue;
         }
 
-        /*
-         * After the request object is freed, the runtime's memory usage should
-         * be low. It can remain high if values were retained, for example in
-         * the global scope, or if garbage was not yet collected.
-         *
-         * To prevent unlimited memory consumption growth, check whether memory
-         * usage exceeds the configured limit. The check is performed rarely to
-         * avoid performance impact of JS_ComputeMemoryUsage() which is slow.
-         * Memory outside of the runtime, such as nginx pools, is not counted.
-         */
-
         if ((ngx_random() & 0xff) == 1) {
             JS_ComputeMemoryUsage(JS_GetRuntime(cx), &stats);
 
@@ -1473,14 +1759,14 @@ ngx_engine_qjs_destroy(ngx_engine_t *e, ngx_js_ctx_t *ctx,
             goto free_ctx;
         }
 
+        ngx_free(inst);
         return;
     }
 
 free_ctx:
 
-    rt = JS_GetRuntime(cx);
-    JS_FreeContext(cx);
-    JS_FreeRuntime(rt);
+    ngx_qjs_instance_release(inst);
+#endif
 }
 
 
@@ -1622,14 +1908,177 @@ ngx_qjs_dump_obj(JSContext *cx, JSValueConst val, ngx_str_t *dst)
 }
 
 
-ngx_int_t
-ngx_qjs_call(JSContext *cx, JSValue fn, JSValue *argv, int argc)
-{
-    JSValue        ret;
-    ngx_int_t      rc;
-    ngx_js_ctx_t  *ctx;
+#if (NJS_HAVE_QUICKJS_CONTINUATION_DATA)
 
-    ctx = ngx_qjs_external_ctx(cx, JS_GetContextOpaque(cx));
+static void
+ngx_qjs_clear_retval_watcher(ngx_qjs_event_t *event)
+{
+    if (event->ev.posted) {
+        ngx_delete_posted_event(&event->ev);
+    }
+}
+
+
+static void
+ngx_qjs_retval_event_handler(ngx_event_t *ev)
+{
+    void             *external;
+    JSContext        *cx;
+    ngx_js_ctx_t     *ctx;
+    ngx_qjs_event_t  *event;
+
+    event = ev->data;
+    ctx = event->js_ctx;
+    cx = event->ctx;
+    external = ngx_js_ctx_external(ctx);
+
+    njs_rbtree_delete(&ctx->waiting_events, &event->node);
+
+    if (ngx_qjs_watch_retval(ctx) != NGX_OK) {
+        ngx_qjs_external_event_finalize(cx)(external, NGX_ERROR);
+        return;
+    }
+
+    ngx_qjs_external_event_finalize(cx)(external, NGX_OK);
+}
+
+
+static JSValue
+ngx_qjs_retval_settled(JSContext *cx, JSValueConst this_val, int argc,
+    JSValueConst *argv, int magic, JSValue *func_data)
+{
+    int32_t             fd;
+    ngx_js_ctx_t       *ctx;
+    ngx_qjs_event_t     event_lookup, *event;
+    njs_rbtree_node_t  *rb;
+
+    ctx = ngx_qjs_current_ctx(cx);
+    if (ctx == NULL) {
+        return JS_UNDEFINED;
+    }
+
+    if (JS_ToInt32(cx, &fd, func_data[0]) < 0) {
+        return JS_EXCEPTION;
+    }
+
+    event_lookup.fd = fd;
+
+    rb = njs_rbtree_find(&ctx->waiting_events, &event_lookup.node);
+    if (rb != NULL) {
+        event = (ngx_qjs_event_t *) ((u_char *) rb
+                                     - offsetof(ngx_qjs_event_t, node));
+        ngx_post_event(&event->ev, &ngx_posted_events);
+    }
+
+    if (magic) {
+        return JS_Throw(cx, JS_DupValue(cx, argv[0]));
+    }
+
+    return JS_UNDEFINED;
+}
+
+#endif
+
+
+ngx_int_t
+ngx_qjs_watch_retval(ngx_js_ctx_t *ctx)
+{
+#if (NJS_HAVE_QUICKJS_CONTINUATION_DATA)
+    void              *external;
+    JSValue            promise, then_fn, derived, fd_val, saved, handlers[2];
+    JSContext         *cx;
+    ngx_qjs_event_t   *event;
+    ngx_connection_t  *c;
+
+    if (!njs_rbtree_is_empty(&ctx->waiting_events)) {
+        return NGX_OK;
+    }
+
+    cx = ctx->engine->u.qjs.ctx;
+    promise = ngx_qjs_arg(ctx->retval);
+
+    if (JS_PromiseState(cx, promise) != JS_PROMISE_PENDING) {
+        return NGX_OK;
+    }
+
+    external = ngx_js_ctx_external(ctx);
+    c = ngx_qjs_external_connection(cx, external);
+
+    event = ngx_pcalloc(ngx_qjs_external_pool(cx, external),
+                        sizeof(ngx_qjs_event_t));
+    if (event == NULL) {
+        return NGX_ERROR;
+    }
+
+    event->ctx = cx;
+    event->js_ctx = ctx;
+    event->fd = ctx->event_id++;
+    event->destructor = ngx_qjs_clear_retval_watcher;
+    event->ev.log = c->log;
+    event->ev.data = event;
+    event->ev.handler = ngx_qjs_retval_event_handler;
+
+    ngx_qjs_enter(ctx->engine, &saved);
+
+    fd_val = JS_NewInt32(cx, event->fd);
+
+    handlers[0] = JS_NewCFunctionData(cx, ngx_qjs_retval_settled, 1, 0,
+                                      1, &fd_val);
+    if (JS_IsException(handlers[0])) {
+        ngx_qjs_leave(ctx->engine, saved);
+        return NGX_ERROR;
+    }
+
+    handlers[1] = JS_NewCFunctionData(cx, ngx_qjs_retval_settled, 1, 1,
+                                      1, &fd_val);
+    if (JS_IsException(handlers[1])) {
+        JS_FreeValue(cx, handlers[0]);
+        ngx_qjs_leave(ctx->engine, saved);
+        return NGX_ERROR;
+    }
+
+    then_fn = JS_GetPropertyStr(cx, promise, "then");
+    if (JS_IsException(then_fn)) {
+        JS_FreeValue(cx, handlers[0]);
+        JS_FreeValue(cx, handlers[1]);
+        ngx_qjs_leave(ctx->engine, saved);
+        return NGX_ERROR;
+    }
+
+    derived = JS_Call(cx, then_fn, promise, 2, handlers);
+
+    JS_FreeValue(cx, then_fn);
+    JS_FreeValue(cx, handlers[0]);
+    JS_FreeValue(cx, handlers[1]);
+
+    ngx_qjs_leave(ctx->engine, saved);
+
+    if (JS_IsException(derived)) {
+        ngx_qjs_log_exception(ctx->engine, ctx->log, "watch retval exception");
+        return NGX_ERROR;
+    }
+
+    JS_FreeValue(cx, derived);
+
+    ngx_js_add_event(ctx, event);
+#else
+    (void) ctx;
+#endif
+
+    return NGX_OK;
+}
+
+
+ngx_int_t
+ngx_qjs_call(ngx_js_ctx_t *ctx, JSValue fn, JSValue *argv, int argc)
+{
+    JSValue     ret, saved;
+    ngx_int_t   rc;
+    JSContext  *cx;
+
+    cx = ctx->engine->u.qjs.ctx;
+
+    ngx_qjs_enter(ctx->engine, &saved);
 
     fn = JS_DupValue(cx, fn);
     ret = JS_Call(cx, fn, JS_UNDEFINED, argc, argv);
@@ -1637,6 +2086,7 @@ ngx_qjs_call(JSContext *cx, JSValue fn, JSValue *argv, int argc)
 
     if (JS_IsException(ret)) {
         ngx_qjs_log_exception(ctx->engine, ctx->log, "call exception");
+        ngx_qjs_leave(ctx->engine, saved);
 
         return NGX_ERROR;
     }
@@ -1644,6 +2094,9 @@ ngx_qjs_call(JSContext *cx, JSValue fn, JSValue *argv, int argc)
     JS_FreeValue(cx, ret);
 
     rc = ngx_qjs_execute_pending_jobs(cx, ctx->log);
+
+    ngx_qjs_leave(ctx->engine, saved);
+
     if (rc != NGX_OK) {
         return NGX_ERROR;
     }
@@ -1942,14 +2395,18 @@ ngx_qjs_timer_handler(ngx_event_t *ev)
     event = (ngx_qjs_event_t *) ((u_char *) ev - offsetof(ngx_qjs_event_t, ev));
 
     cx = event->ctx;
-    external = JS_GetContextOpaque(cx);
-    ctx = ngx_qjs_external_ctx(cx, external);
+    ctx = event->js_ctx;
+    external = ngx_js_ctx_external(ctx);
 
     njs_rbtree_delete(&ctx->waiting_events, &event->node);
 
-    rc = ngx_qjs_call(cx, event->function, event->args, event->nargs);
+    rc = ngx_qjs_call(ctx, event->function, event->args, event->nargs);
 
     ngx_qjs_clear_timer(event);
+
+    if (rc == NGX_OK && ngx_qjs_watch_retval(ctx) != NGX_OK) {
+        rc = NGX_ERROR;
+    }
 
     ngx_qjs_external_event_finalize(cx)(external, rc);
 }
@@ -1993,9 +2450,9 @@ ngx_qjs_ext_set_timeout(JSContext *cx, JSValueConst this_val, int argc,
     ngx_qjs_event_t   *event;
     ngx_connection_t  *c;
 
-    external = JS_GetContextOpaque(cx);
-    ctx = ngx_qjs_external_ctx(cx, external);
-    if (ctx->engine == NULL) {
+    external = ngx_qjs_current_external(cx);
+    ctx = ngx_qjs_current_ctx(cx);
+    if (external == NULL || ctx == NULL || ctx->engine == NULL) {
         return JS_ThrowTypeError(cx, "async operations are not allowed "
                                     "during module initialization");
     }
@@ -2021,6 +2478,7 @@ ngx_qjs_ext_set_timeout(JSContext *cx, JSValueConst this_val, int argc,
     }
 
     event->ctx = cx;
+    event->js_ctx = ctx;
     event->function = JS_DupValue(cx, argv[0]);
     event->nargs = argc;
     event->args = (JSValue *) &event[1];
@@ -2060,7 +2518,11 @@ ngx_qjs_ext_clear_timeout(JSContext *cx, JSValueConst this_val,
         return JS_EXCEPTION;
     }
 
-    ctx = ngx_qjs_external_ctx(cx, JS_GetContextOpaque(cx));
+    ctx = ngx_qjs_current_ctx(cx);
+    if (ctx == NULL) {
+        return JS_UNDEFINED;
+    }
+
     event_lookup.fd = id;
 
     rb = njs_rbtree_find(&ctx->waiting_events, &event_lookup.node);
@@ -2146,13 +2608,11 @@ ngx_qjs_ext_worker_id(JSContext *cx, JSValueConst this_val)
 static JSValue
 ngx_qjs_ext_engine_id(JSContext *cx, JSValueConst this_val)
 {
-    void          *external;
     ngx_js_ctx_t  *ctx;
 
-    external = JS_GetContextOpaque(cx);
-    ctx = ngx_qjs_external_ctx(cx, external);
+    ctx = ngx_qjs_current_ctx(cx);
 
-    if (ctx->engine == NULL) {
+    if (ctx == NULL || ctx->engine == NULL) {
         return JS_ThrowTypeError(cx, "engine is not available "
                                     "during module initialization");
     }
@@ -2204,7 +2664,7 @@ ngx_qjs_ext_log(JSContext *cx, JSValueConst this_val, int argc,
     ngx_str_t          msg;
     ngx_connection_t  *c;
 
-    p = JS_GetContextOpaque(cx);
+    p = ngx_qjs_current_external(cx);
     if (p == NULL) {
         return JS_ThrowTypeError(cx, "external is not set");
     }
@@ -2239,6 +2699,7 @@ static JSValue
 ngx_qjs_ext_console_time(JSContext *cx, JSValueConst this_val, int argc,
     JSValueConst *argv)
 {
+    void                *external;
     ngx_str_t            name;
     ngx_queue_t         *labels, *q;
     ngx_js_console_t    *console;
@@ -2246,6 +2707,11 @@ ngx_qjs_ext_console_time(JSContext *cx, JSValueConst this_val, int argc,
     ngx_js_timelabel_t  *label;
 
     static const ngx_str_t  default_label = ngx_string("default");
+
+    external = ngx_qjs_current_external(cx);
+    if (external == NULL) {
+        return JS_ThrowTypeError(cx, "external is not set");
+    }
 
     console = JS_GetOpaque(this_val, NGX_QJS_CLASS_ID_CONSOLE);
     if (console == NULL) {
@@ -2284,7 +2750,7 @@ ngx_qjs_ext_console_time(JSContext *cx, JSValueConst this_val, int argc,
         if (name.len == label->name.length
             && ngx_strncmp(name.data, label->name.start, name.len) == 0)
         {
-            c = ngx_qjs_external_connection(cx, JS_GetContextOpaque(cx));
+            c = ngx_qjs_external_connection(cx, external);
             ngx_log_error(NGX_LOG_INFO, c->log, 0, "js: Timer \"%V\" already"
                           " exists", &name);
 
@@ -2323,6 +2789,7 @@ static JSValue
 ngx_qjs_ext_console_time_end(JSContext *cx, JSValueConst this_val, int argc,
     JSValueConst *argv)
 {
+    void                *external;
     uint64_t             ns, ms;
     ngx_str_t            name;
     ngx_queue_t         *labels, *q;
@@ -2333,6 +2800,11 @@ ngx_qjs_ext_console_time_end(JSContext *cx, JSValueConst this_val, int argc,
     static const ngx_str_t  default_label = ngx_string("default");
 
     ns = ngx_js_monotonic_time();
+
+    external = ngx_qjs_current_external(cx);
+    if (external == NULL) {
+        return JS_ThrowTypeError(cx, "external is not set");
+    }
 
     console = JS_GetOpaque(this_val, NGX_QJS_CLASS_ID_CONSOLE);
     if (console == NULL) {
@@ -2380,7 +2852,7 @@ ngx_qjs_ext_console_time_end(JSContext *cx, JSValueConst this_val, int argc,
     ms = ns / 1000000;
     ns = ns % 1000000;
 
-    c = ngx_qjs_external_connection(cx, JS_GetContextOpaque(cx));
+    c = ngx_qjs_external_connection(cx, external);
     ngx_log_error(NGX_LOG_INFO, c->log, 0, "js: %V: %uL.%06uLms",
                   &name, ms, ns);
 
@@ -2392,7 +2864,7 @@ ngx_qjs_ext_console_time_end(JSContext *cx, JSValueConst this_val, int argc,
 
 not_found:
 
-    c = ngx_qjs_external_connection(cx, JS_GetContextOpaque(cx));
+    c = ngx_qjs_external_connection(cx, external);
     ngx_log_error(NGX_LOG_INFO, c->log, 0, "js: Timer \"%V\" doesn't exist",
                   &name);
 
@@ -2569,38 +3041,82 @@ ngx_qjs_unhandled_rejection(ngx_js_ctx_t *ctx)
 }
 
 
+static ngx_int_t
+ngx_qjs_remove_rejected_promise(JSContext *cx, ngx_js_ctx_t *ctx,
+    JSValueConst promise)
+{
+    void                       *promise_obj;
+    uint32_t                    i, length;
+    ngx_js_rejected_promise_t  *rejected_promise;
+
+    if (ctx == NULL || ctx->rejected_promises == NULL) {
+        return NGX_DECLINED;
+    }
+
+    rejected_promise = ctx->rejected_promises->start;
+    length = ctx->rejected_promises->items;
+    promise_obj = JS_VALUE_GET_PTR(promise);
+
+    for (i = 0; i < length; i++) {
+        if (JS_VALUE_GET_PTR(ngx_qjs_arg(rejected_promise[i].promise))
+            == promise_obj)
+        {
+            JS_FreeValue(cx, ngx_qjs_arg(rejected_promise[i].promise));
+            JS_FreeValue(cx, ngx_qjs_arg(rejected_promise[i].message));
+            njs_arr_remove(ctx->rejected_promises, &rejected_promise[i]);
+
+            return NGX_OK;
+        }
+    }
+
+    return NGX_DECLINED;
+}
+
+
 static void
 ngx_qjs_rejection_tracker(JSContext *cx, JSValueConst promise,
     JSValueConst reason, JS_BOOL is_handled, void *opaque)
 {
-    void                       *promise_obj;
-    uint32_t                    i, length;
     ngx_js_ctx_t               *ctx;
     ngx_js_rejected_promise_t  *rejected_promise;
+#if (NJS_HAVE_QUICKJS_CONTINUATION_DATA)
+    ngx_queue_t                *q;
+    ngx_engine_t               *e;
+    ngx_qjs_instance_t         *inst;
 
+    inst = opaque;
+    ctx = ngx_qjs_current_ctx(cx);
+#else
     ctx = opaque;
+#endif
 
     if (is_handled) {
-        if (ctx->rejected_promises != NULL) {
-            rejected_promise = ctx->rejected_promises->start;
-            length = ctx->rejected_promises->items;
+        if (ngx_qjs_remove_rejected_promise(cx, ctx, promise) == NGX_OK) {
+            return;
+        }
 
-            promise_obj = JS_VALUE_GET_PTR(promise);
+#if (NJS_HAVE_QUICKJS_CONTINUATION_DATA)
+        if (inst != NULL) {
+            for (q = ngx_queue_head(&inst->engines);
+                 q != ngx_queue_sentinel(&inst->engines);
+                 q = ngx_queue_next(q))
+            {
+                e = ngx_queue_data(q, ngx_engine_t, u.qjs.link);
 
-            for (i = 0; i < length; i++) {
-                if (JS_VALUE_GET_PTR(ngx_qjs_arg(rejected_promise[i].promise))
-                    == promise_obj)
+                if (e->u.qjs.js_ctx != ctx
+                    && ngx_qjs_remove_rejected_promise(cx, e->u.qjs.js_ctx,
+                                                       promise) == NGX_OK)
                 {
-                    JS_FreeValue(cx, ngx_qjs_arg(rejected_promise[i].promise));
-                    JS_FreeValue(cx, ngx_qjs_arg(rejected_promise[i].message));
-                    njs_arr_remove(ctx->rejected_promises,
-                                   &rejected_promise[i]);
-
                     break;
                 }
             }
         }
+#endif
 
+        return;
+    }
+
+    if (ctx == NULL) {
         return;
     }
 
