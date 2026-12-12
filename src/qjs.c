@@ -133,7 +133,7 @@ static const JSCFunctionListEntry qjs_text_encoder_proto[] = {
     JS_PROP_STRING_DEF("[Symbol.toStringTag]", "TextEncoder",
                        JS_PROP_CONFIGURABLE),
     JS_CFUNC_DEF("encode", 1, qjs_text_encoder_encode),
-    JS_CFUNC_DEF("encodeInto", 1, qjs_text_encoder_encode_into),
+    JS_CFUNC_DEF("encodeInto", 2, qjs_text_encoder_encode_into),
     JS_CGETSET_DEF("encoding", qjs_text_encoder_encoding, NULL),
 };
 
