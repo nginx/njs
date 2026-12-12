@@ -1235,6 +1235,43 @@ let writeXIntXX_tsuite = {
 };
 
 
+let writeXIntXXDefaultOffset_tsuite = {
+    name: "buf.writeXIntXX() default offset tests",
+    skip: () => (!has_buffer()),
+    T: async (params) => {
+        let b = Buffer.alloc(10).fill('Z');
+        let r = b[params.write](params.value);
+        let hex = b.toString('hex');
+
+        if (r !== params.expected) {
+            throw Error(`unexpected output "${r}" != "${params.expected}"`);
+        }
+
+        if (hex !== params.expected_buf) {
+            throw Error(`unexpected output "${hex}"`
+                        + ` != "${params.expected_buf}"`);
+        }
+
+        return 'SUCCESS';
+    },
+
+    tests: [
+        { write: 'writeInt8', value: -1, expected: 1,
+          expected_buf: 'ff5a5a5a5a5a5a5a5a5a' },
+        { write: 'writeUInt8', value: 0xaa, expected: 1,
+          expected_buf: 'aa5a5a5a5a5a5a5a5a5a' },
+        { write: 'writeInt16BE', value: 0x7788, expected: 2,
+          expected_buf: '77885a5a5a5a5a5a5a5a' },
+        { write: 'writeUInt16LE', value: 0xaabb, expected: 2,
+          expected_buf: 'bbaa5a5a5a5a5a5a5a5a' },
+        { write: 'writeInt32BE', value: 0x778899aa, expected: 4,
+          expected_buf: '778899aa5a5a5a5a5a5a' },
+        { write: 'writeUInt32LE', value: 0xaabbccdd, expected: 4,
+          expected_buf: 'ddccbbaa5a5a5a5a5a5a' },
+    ],
+};
+
+
 let writeGeneric_tsuite = {
     name: "buf.writeGeneric() tests",
     skip: () => (!has_buffer()),
@@ -1315,6 +1352,7 @@ run([
     toString_tsuite,
     write_tsuite,
     writeXIntXX_tsuite,
+    writeXIntXXDefaultOffset_tsuite,
     writeGeneric_tsuite,
 ])
 .then($DONE, $DONE);
