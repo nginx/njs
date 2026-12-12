@@ -220,13 +220,13 @@ static const JSCFunctionListEntry qjs_buffer_proto[] = {
                        qjs_buffer_magic(4, 1, 0)),
     JS_CFUNC_MAGIC_DEF("writeUInt32BE", 1, qjs_buffer_prototype_write_int,
                        qjs_buffer_magic(4, 0, 0)),
-    JS_CFUNC_MAGIC_DEF("writeIntLE", 2, qjs_buffer_prototype_write_int,
+    JS_CFUNC_MAGIC_DEF("writeIntLE", 3, qjs_buffer_prototype_write_int,
                        qjs_buffer_magic(0, 1, 1)),
-    JS_CFUNC_MAGIC_DEF("writeUIntLE", 2, qjs_buffer_prototype_write_int,
+    JS_CFUNC_MAGIC_DEF("writeUIntLE", 3, qjs_buffer_prototype_write_int,
                        qjs_buffer_magic(0, 0, 1)),
-    JS_CFUNC_MAGIC_DEF("writeIntBE", 2, qjs_buffer_prototype_write_int,
+    JS_CFUNC_MAGIC_DEF("writeIntBE", 3, qjs_buffer_prototype_write_int,
                        qjs_buffer_magic(0, 1, 0)),
-    JS_CFUNC_MAGIC_DEF("writeUIntBE", 2, qjs_buffer_prototype_write_int,
+    JS_CFUNC_MAGIC_DEF("writeUIntBE", 3, qjs_buffer_prototype_write_int,
                        qjs_buffer_magic(0, 0, 0)),
     JS_CFUNC_MAGIC_DEF("writeFloatLE", 2, qjs_buffer_prototype_write_float,
                        qjs_buffer_magic(4, 1, 1)),
@@ -1648,13 +1648,21 @@ qjs_buffer_prototype_write_int(JSContext *ctx, JSValueConst this_val,
     njs_str_t   self;
     njs_bool_t  little, swap, sign;
 
-    if (JS_ToIndex(ctx, &index, argv[1])) {
-        return JS_EXCEPTION;
+    index = 0;
+
+    if (argc > 1 && !JS_IsUndefined(argv[1])) {
+        if (JS_ToIndex(ctx, &index, argv[1])) {
+            return JS_EXCEPTION;
+        }
     }
 
     size = magic >> 2;
 
     if (!size) {
+        if (!JS_IsNumber(argv[2])) {
+            return JS_ThrowTypeError(ctx, "\"byteLength\" is not a number");
+        }
+
         if (JS_ToIndex(ctx, &size, argv[2])) {
             return JS_EXCEPTION;
         }
