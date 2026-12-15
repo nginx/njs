@@ -104,6 +104,12 @@ interface NginxStreamRequest {
      */
     allow(): void;
     /**
+     * Upstream load balancer object.
+     *
+     * Present only during `js_balancer` execution (`js_engine qjs`).
+     */
+    readonly balancer?: NgxBalancer;
+    /**
      * Passing control to the next handler of the current phase (if any).
      * An alias to s.done(-5).
      *
