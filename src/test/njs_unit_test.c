@@ -13186,11 +13186,46 @@ static njs_unit_test_t  njs_test[] =
 
     { njs_str("RegExp('\\\\Q[\\\\E(\\\\C?\\\\1?){4}\\\\ufffd.')"),
       njs_str("SyntaxError: "
-              njs_pcre_var("pcre_compile2(\"Q[E(C?\\1?){4}\\ufffd.\") failed: missing terminating ] for character class at \"\"",
-                           "pcre_compile(\"Q[E(C?\\1?){4}\\ufffd.\") failed: missing terminating ] for character class")) },
+              njs_pcre_var("pcre_compile2(\"Q[\\x45(\\x43?\\1?){4}\\ufffd.\") failed: missing terminating ] for character class at \"\"",
+                           "pcre_compile(\"Q[\\x45(\\x43?\\1?){4}\\ufffd.\") failed: missing terminating ] for character class")) },
 
     { njs_str("/\\A\\Q\\E\\K\\Z\\z/.test('AQEKZz')"),
       njs_str("true") },
+
+    /* Identity escapes must not complete a preceding \x or \u. */
+
+    { njs_str("/\\x\\A1/.test('xA1') && !/\\x\\A1/.test('\\xA1')"),
+      njs_str("true") },
+
+    { njs_str("/\\x\\C1/.test('xC1') && !/\\x\\C1/.test('\\xC1')"),
+      njs_str("true") },
+
+    { njs_str("/\\u00\\E9/.test('u00E9') && !/\\u00\\E9/.test('\\u00e9')"),
+      njs_str("true") },
+
+    { njs_str("/\\x\\F1/.test('xF1') && !/\\x\\F1/.test('\\xF1')"),
+      njs_str("true") },
+
+    { njs_str("/\\x\\a1/.test('xa1') && !/\\x\\a1/.test('\\xa1')"),
+      njs_str("true") },
+
+    { njs_str("/\\u00\\e9/.test('u00e9') && !/\\u00\\e9/.test('\\u00e9')"),
+      njs_str("true") },
+
+    { njs_str("/\\xA\\A/.test('xAA') && /\\u000\\A/.test('u000A')"
+              " && /\\u00A\\F/.test('u00AF')"),
+      njs_str("true") },
+
+    { njs_str("/[\\x\\B1]/.test('x') && /[\\x\\B1]/.test('B')"
+              " && /[\\x\\B1]/.test('1') && !/[\\x\\B1]/.test('\\xB1')"),
+      njs_str("true") },
+
+    { njs_str("/[\\x\\a]/.test('x') && /[\\x\\a]/.test('a')"
+              " && !/[\\x\\a]/.test('\\n')"),
+      njs_str("true") },
+
+    { njs_str("/\\x\\A1/.source"),
+      njs_str("\\x\\A1") },
 
     { njs_str("/\\R\\X\\H\\h\\V\\N/.test('RXHhVN')"),
       njs_str("true") },
@@ -13220,6 +13255,60 @@ static njs_unit_test_t  njs_test[] =
       njs_str("true") },
 
     { njs_str("/^a{,2}$/.test('a{,2}') && !/^a{,2}$/.test('aa')"),
+      njs_str("true") },
+
+    /* PCRE2 >= 10.43 reads spaces and tabs in braces as quantifiers. */
+
+    { njs_str("/^a{ 1,2 }$/.test('a{ 1,2 }') && !/^a{ 1,2 }$/.test('aa')"),
+      njs_str("true") },
+
+    { njs_str("/^a{1, 2}$/.test('a{1, 2}') && !/^a{1, 2}$/.test('aa')"),
+      njs_str("true") },
+
+    { njs_str("/^a{ 2 }$/.test('a{ 2 }') && !/^a{ 2 }$/.test('aa')"),
+      njs_str("true") },
+
+    { njs_str("/^a{ ,2}$/.test('a{ ,2}') && !/^a{ ,2}$/.test('aa')"
+              " && !/^a{ ,2}$/.test('a')"),
+      njs_str("true") },
+
+    { njs_str("/^a{1 ,2}$/.test('a{1 ,2}') && !/^a{1 ,2}$/.test('aa')"),
+      njs_str("true") },
+
+    { njs_str("/^a{1,2 }$/.test('a{1,2 }') && !/^a{1,2 }$/.test('aa')"),
+      njs_str("true") },
+
+    { njs_str("/^a{\t1,2}$/.test('a{\t1,2}') && !/^a{\t1,2}$/.test('aa')"),
+      njs_str("true") },
+
+    { njs_str("/^a{1\t,2}$/.test('a{1\t,2}') && !/^a{1\t,2}$/.test('aa')"),
+      njs_str("true") },
+
+    { njs_str("/a{ 1,2 }+/.test('a{ 1,2 }}') && !/a{ 1,2 }+/.test('aa')"),
+      njs_str("true") },
+
+    { njs_str("/^a{2}$/.test('aa') && /^a{2,}$/.test('aaa')"
+              " && /^a{1,2}$/.test('a') && /^a{01}$/.test('a')"
+              " && !/^a{2}$/.test('a')"),
+      njs_str("true") },
+
+    { njs_str("/[{]/.test('{') && /[a{1,2}]/.test('1')"),
+      njs_str("true") },
+
+    { njs_str("/^(ab){2}$/.test('abab') && /^\\d{2,3}?$/.test('12')"
+              " && /^[a-c]{2}$/.test('ab') && /^a{1,2}?b$/.test('aab')"),
+      njs_str("true") },
+
+    { njs_str("/^a{$/.test('a{') && /^{$/.test('{')"
+              " && /^x{1,2$/.test('x{1,2') && /^a{}$/.test('a{}')"),
+      njs_str("true") },
+
+    { njs_str("/[\\A-\\E]/.test('C') && !/[\\A-\\E]/.test('G')"
+              " && /\\x\\e1/i.test('XE1')"),
+      njs_str("true") },
+
+    { njs_str("/\\x\\d/.test('x1') && /\\x\\b/.test('x')"
+              " && /[\\x\\b]/.test('\\b')"),
       njs_str("true") },
 
     { njs_str("/[]/.test('[]')"),
@@ -13277,6 +13366,19 @@ static njs_unit_test_t  njs_test[] =
 
     { njs_str("RegExp('(?x)a b')"),
       njs_str("SyntaxError: Invalid regular expression \"(?x)a b\"") },
+
+    { njs_str("RegExp('(?<\\\\a>x)')"),
+      njs_str("SyntaxError: Invalid regular expression \"(?<\\a>x)\"") },
+
+    { njs_str("RegExp('(?<\\\\Q>x)')"),
+      njs_str("SyntaxError: Invalid regular expression \"(?<\\Q>x)\"") },
+
+    { njs_str("RegExp('(?<a>x)\\\\k<\\\\a>')"),
+      njs_str("SyntaxError: Invalid regular expression \"(?<a>x)\\k<\\a>\"") },
+
+    { njs_str("/(?<=\\a)b/.test('ab') && !/(?<=\\a)b/.test('xb')"
+              " && /[(?<\\a>]/.test('a') && /[\\k<\\a>]/.test('a')"),
+      njs_str("true") },
 
     { njs_str("var r = new RegExp(); r"),
       njs_str("/(?:)/") },
