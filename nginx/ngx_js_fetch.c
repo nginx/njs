@@ -642,7 +642,10 @@ ngx_js_ext_fetch(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
         resolve_host = &u.host;
     }
 
-    if (ngx_js_check_no_space_or_ctrl_chars(u.uri.data, u.uri.len) != NGX_OK) {
+    if (ngx_js_check_no_space_or_ctrl_chars(u.host.data, u.host.len) != NGX_OK
+        || ngx_js_check_no_space_or_ctrl_chars(u.uri.data, u.uri.len)
+           != NGX_OK)
+    {
         njs_vm_type_error(vm, "invalid url");
         goto fail;
     }

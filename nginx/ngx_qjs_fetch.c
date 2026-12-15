@@ -422,7 +422,10 @@ ngx_qjs_ext_fetch(JSContext *cx, JSValueConst this_val, int argc,
         resolve_host = &u.host;
     }
 
-    if (ngx_js_check_no_space_or_ctrl_chars(u.uri.data, u.uri.len) != NGX_OK) {
+    if (ngx_js_check_no_space_or_ctrl_chars(u.host.data, u.host.len) != NGX_OK
+        || ngx_js_check_no_space_or_ctrl_chars(u.uri.data, u.uri.len)
+           != NGX_OK)
+    {
         JS_ThrowTypeError(cx, "invalid url");
         goto fail;
     }

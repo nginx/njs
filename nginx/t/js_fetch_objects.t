@@ -684,6 +684,25 @@ $t->write_file('test.js', <<EOF);
 
                 return 'OK';
              }, 'OK'],
+            ['unsafe host', async () => {
+                const unsafe = [0, 9, 10, 13, 32, 127];
+
+                for (var i = 0; i < unsafe.length; i++) {
+                    try {
+                        await ngx.fetch('http://a'
+                                        + String.fromCharCode(unsafe[i])
+                                        + 'b/');
+                        throw new Error('no error');
+
+                    } catch (e) {
+                        if (e.message != 'invalid url') {
+                            throw e;
+                        }
+                    }
+                }
+
+                return 'OK';
+             }, 'OK'],
             ['encoded request target', async () => {
                 var r = await ngx.fetch('http://127.0.0.1:$p0/'
                                         + 'target%0D%0A?q=%00%20');
