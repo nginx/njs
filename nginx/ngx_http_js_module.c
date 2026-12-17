@@ -2056,11 +2056,16 @@ ngx_http_js_body_filter(ngx_http_request_t *r, ngx_chain_t *in)
     ctx->last_out = &out;
 
     rc = ctx->body_filter(r, jlcf, ctx, in);
+
+    ctx->buf = NULL;
+
     if (rc != NGX_OK) {
+        ctx->last_out = NULL;
         return NGX_ERROR;
     }
 
     *ctx->last_out = NULL;
+    ctx->last_out = NULL;
 
     if (out != NULL || r->connection->buffered) {
         rc = ngx_http_next_body_filter(r, out);
@@ -3149,6 +3154,12 @@ ngx_http_js_ext_send_buffer(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
 
     if (!ctx->filter) {
         njs_vm_type_error(vm, "cannot send buffer while not filtering");
+        return NJS_ERROR;
+    }
+
+    if (ctx->last_out == NULL) {
+        njs_vm_type_error(vm, "cannot send buffer outside of a body "
+                          "filter chunk");
         return NJS_ERROR;
     }
 
@@ -7276,6 +7287,11 @@ ngx_http_qjs_ext_send_buffer(JSContext *cx, JSValueConst this_val,
 
     if (!ctx->filter) {
         return JS_ThrowTypeError(cx, "cannot send buffer while not filtering");
+    }
+
+    if (ctx->last_out == NULL) {
+        return JS_ThrowTypeError(cx, "cannot send buffer outside of a body "
+                                 "filter chunk");
     }
 
     flush = ctx->buf->flush;
