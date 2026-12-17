@@ -86,6 +86,17 @@ http {
             js_body_filter test.prohibited;
             proxy_pass http://127.0.0.1:8081/source;
         }
+
+        location /header_filter {
+            js_header_filter test.send_in_header_filter;
+            proxy_pass http://127.0.0.1:8081/source;
+        }
+
+        location /exit_hook {
+            js_header_filter test.clear_content_length;
+            js_body_filter test.send_in_exit_hook;
+            proxy_pass http://127.0.0.1:8081/source;
+        }
     }
 }
 
@@ -154,12 +165,39 @@ $t->write_file('test.js', <<EOF);
         }
     }
 
+    function send_in_header_filter(r) {
+        try {
+            r.sendBuffer('XXX');
+            r.headersOut['X-Send-Buffer'] = 'sent';
+
+        } catch (e) {
+            r.headersOut['X-Send-Buffer'] = e.message;
+        }
+    }
+
+    function send_in_exit_hook(r, data, flags) {
+        if (flags.last) {
+            njs.on('exit', () => {
+                try {
+                    r.sendBuffer('XXX');
+                    ngx.log(ngx.WARN, 'exit hook: sent');
+
+                } catch (e) {
+                    ngx.log(ngx.WARN, `exit hook: \${e.message}`);
+                }
+            });
+        }
+
+        r.sendBuffer(data, flags);
+    }
+
     export default {njs: test_njs, append, buffer_type, filter, forward,
-                    prepend, prohibited, clear_content_length};
+                    prepend, prohibited, send_in_header_filter,
+                    send_in_exit_hook, clear_content_length};
 
 EOF
 
-$t->try_run('no njs body filter')->plan(9);
+$t->try_run('no njs body filter')->plan(11);
 
 $t->run_daemon(\&http_daemon, port(8081));
 $t->waitforsocket('127.0.0.1:' . port(8081));
@@ -179,6 +217,17 @@ like(http_get('/prepend'), qr/XXXAAABBCDDDD$/, 'prepend');
 like(http_get('/prohibited'),
 	qr/cannot finish while filtering,cannot return while filtering,cannot send header while filtering$/,
 	'prohibited methods in body filter');
+like(http_get('/header_filter'),
+	qr/X-Send-Buffer: cannot send buffer while not filtering/,
+	'send buffer in header filter');
+
+http_get('/exit_hook');
+
+$t->stop();
+
+like($t->read_file('error.log'),
+	qr/exit hook: cannot send buffer while not filtering/,
+	'send buffer in exit hook');
 
 ###############################################################################
 
