@@ -4985,14 +4985,14 @@ njs_ext_sign(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
             }
         }
 
-        ret = njs_set_rsa_padding(vm, options, key->u.a.pkey, pctx, alg->type);
-        if (njs_slow_path(ret != NJS_OK)) {
-            goto fail;
-        }
-
         ret = EVP_PKEY_CTX_set_signature_md(pctx, md);
         if (njs_slow_path(ret <= 0)) {
             njs_webcrypto_error(vm, "EVP_PKEY_CTX_set_signature_md() failed");
+            goto fail;
+        }
+
+        ret = njs_set_rsa_padding(vm, options, key->u.a.pkey, pctx, alg->type);
+        if (njs_slow_path(ret != NJS_OK)) {
             goto fail;
         }
 

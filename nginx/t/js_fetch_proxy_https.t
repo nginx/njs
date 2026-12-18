@@ -63,6 +63,12 @@ http {
             js_content test.https_fetch;
         }
 
+        location /https_via_failover_proxy_tls12 {
+            js_fetch_protocols TLSv1.2;
+            js_fetch_proxy http://failover2:pass@failover.proxy.net:%%PORT_8082%%;
+            js_content test.https_fetch;
+        }
+
         location /https_via_broken_proxy {
             js_fetch_proxy http://user:pass@nonexistent.domain:%%PORT_8082%%;
             js_content test.https_fetch;
@@ -112,6 +118,7 @@ $t->write_file('test.js', <<EOF);
     function endpoint(r) {
         let s = `METHOD: \${r.method}\\n`;
         s += `URI: \${r.requestLine.split(" ")[1]}\\n`;
+        s += `PROTO: \${r.variables.ssl_protocol}\\n`;
         s += 'BODY: ' + (r.requestText || '') + '\\n';
 
         r.return(200, s + 'ORIGIN');
@@ -203,7 +210,7 @@ foreach my $name ('example.com') {
 		. $t->read_file('intermediate.crt'));
 }
 
-$t->try_run('no js_fetch_proxy')->plan(13);
+$t->try_run('no js_fetch_proxy')->plan(14);
 
 $t->run_daemon(\&https_proxy_daemon, $p2, 1);
 $t->run_daemon(\&https_proxy_daemon, $p4, 0);
@@ -243,11 +250,14 @@ like(http_get('/https_via_broken_proxy?domain=example.com'),
 	qr/\"nonexistent.domain\" could not be res/, 'https through broken proxy');
 
 SKIP: {
-	skip '127.0.0.2 local address required', 1
+	skip '127.0.0.2 local address required', 2
 		unless defined IO::Socket::INET->new( LocalAddr => '127.0.0.2' );
 
 	like(http_get('/https_via_failover_proxy?domain=example.com'),
 		qr/ORIGIN$/, 'https through proxy address failover');
+	like(http_get('/https_via_failover_proxy_tls12?domain=example.com'),
+		qr/PROTO: TLSv1\.2\n.*ORIGIN$/s,
+		'https through proxy address failover tls1.2');
 }
 
 ###############################################################################
@@ -355,11 +365,13 @@ sub https_proxy_daemon {
 						}
 					}
 
-					my $is_failover =
-						$proxy_auth =~ /^Basic\s+ZmFpbG92ZXI6cGFzcw==$/i;
+					my $failover_key = '';
+					if ($proxy_auth =~ /^Basic\s+(ZmFpbG92ZXI6cGFzcw==|ZmFpbG92ZXIyOnBhc3M=)$/i) {
+						$failover_key = lc($1);
+					}
 					my $auth_ok = $auth
 						? ($proxy_auth =~ /^Basic\s+dXNlcjpwYXNz$/i
-							|| $is_failover)
+							|| $failover_key ne '')
 						: $proxy_auth eq '';
 
 					if (uc($method) eq 'CONNECT' && $auth_ok) {
@@ -401,8 +413,10 @@ sub https_proxy_daemon {
 						$s->{sel}->add($origin);
 
 						my $drop = 0;
-						if ($is_failover && !$s->{failover_dropped}) {
-							$s->{failover_dropped} = 1;
+						if ($failover_key ne ''
+							&& !$s->{failover_dropped}{$failover_key})
+						{
+							$s->{failover_dropped}{$failover_key} = 1;
 							$drop = 1;
 						}
 

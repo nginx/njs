@@ -152,6 +152,14 @@ stream {
         include conf_command.conf;
         js_fetch_trusted_certificate myca.crt;
     }
+
+    server {
+        listen  127.0.0.1:8088;
+        js_preread  test.preread;
+        return  "default proto $message";
+
+        js_fetch_trusted_certificate myca.crt;
+    }
 }
 
 EOF
@@ -161,6 +169,7 @@ my $p2 = port(8082);
 my $p3 = port(8083);
 my $p4 = port(8084);
 my $p7 = port(8087);
+my $p8 = port(8088);
 
 $t->write_file('test.js', <<EOF);
     function test_njs(r) {
@@ -278,7 +287,7 @@ foreach my $name ('default.example.com', '1.example.com') {
 
 $t->try_run('no njs.fetch');
 
-$t->plan(7);
+$t->plan(8);
 
 $t->run_daemon(\&dns_daemon, port(8981), $t);
 $t->waitforfile($t->testdir . '/' . port(8981));
@@ -291,8 +300,23 @@ like(stream("127.0.0.1:$p3")->io('GOdefault.example.com'),
 	qr/https OK/s, 'stream trusted CA');
 like(stream("127.0.0.1:$p3")->io('GOlocalhost'),
 	qr/connect failed/s, 'stream wrong CN');
-like(stream("127.0.0.1:$p4")->io('GOdefaul.example.com'),
+
+SKIP: {
+skip 'LibreSSL', 1 if $t->has_module('LibreSSL');
+
+like(stream("127.0.0.1:$p4")->io('GOdefault.example.com'),
 	qr/connect failed/s, 'stream verify_depth too small');
+}
+
+SKIP: {
+skip 'no TLSv1.3 support', 1
+	unless $t->has_feature('openssl:1.1.1')
+	|| $t->has_feature('libressl:3.4.0')
+	|| $t->has_module('BoringSSL|AWS-LC');
+
+like(stream("127.0.0.1:$p8")->io('GOdefault.example.com'),
+	qr/https OK - 200 .*TLSv1\.3/s, 'stream default protocols');
+}
 
 SKIP: {
 skip 'no SSL_CONF_cmd support', 1 unless $t->has_feature('openssl:1.1.1')

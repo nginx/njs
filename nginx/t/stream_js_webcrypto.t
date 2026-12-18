@@ -71,6 +71,13 @@ stream {
         js_var $result;
         return $result;
     }
+
+    server {
+        listen  127.0.0.1:8085;
+        js_preread test.test_is_fips;
+        js_var $result;
+        return $result;
+    }
 }
 
 EOF
@@ -167,8 +174,21 @@ $t->write_file('test.js', <<EOF);
         await algorithms(s, aes_kw);
     }
 
+    async function test_is_fips(s) {
+        try {
+            let key = await crypto.subtle.importKey("raw", new Uint8Array(8),
+                {name: "HMAC", hash: "SHA-256"}, false, ["sign"]);
+            await crypto.subtle.sign("HMAC", key, new Uint8Array(4));
+            s.variables.result = "false";
+        } catch (e) {
+            s.variables.result = "true";
+        }
+
+        s.done();
+    }
+
     export default {has_crypto, random_values_test,
-                    test_ed25519, test_x25519, test_aes_kw};
+                    test_ed25519, test_x25519, test_aes_kw, test_is_fips};
 EOF
 
 $t->run();
@@ -198,7 +218,14 @@ SKIP: {
 		|| $t->has_module('BoringSSL|AWS-LC');
 
 	is(stream('127.0.0.1:' . port(8082))->read(), 'SUCCESS', 'Ed25519');
-	is(stream('127.0.0.1:' . port(8083))->read(), 'SUCCESS', 'X25519');
+
+	SKIP: {
+		skip 'X25519 disabled in FIPS mode', 1
+			if stream('127.0.0.1:' . port(8085))->read() eq 'true';
+
+		is(stream('127.0.0.1:' . port(8083))->read(), 'SUCCESS',
+			'X25519');
+	}
 }
 
 SKIP: {

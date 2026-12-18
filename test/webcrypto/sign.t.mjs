@@ -209,8 +209,8 @@ let hmac_tsuite = {
     prepare_args: p,
     opts: {
         text: "TExt-T0-SiGN",
-        sign_key: { key: "c2VjcmV0S0VZ", fmt: "raw" },
-        verify_key: { key: "c2VjcmV0S0VZ", fmt: "raw" },
+        sign_key: { key: "MDEyMzQ1Njc4OWFiY2RlZg", fmt: "raw" },
+        verify_key: { key: "MDEyMzQ1Njc4OWFiY2RlZg", fmt: "raw" },
         verify: false,
         import_alg: {
             name: "HMAC",
@@ -222,25 +222,22 @@ let hmac_tsuite = {
     },
 
     tests: [
-        { expected: "76d4f1b22d7544c34e86380c9ab7c756311810dc31e4af3b705045d263db1212" },
-        { import_alg: { hash: "SHA-384" },
-          expected: "4bdaa7e80868a9cda35ad78ae5d88c29f1ff97680317c5bc3df1deccf2dad0cf3edce945ed90ec53fa48d887a04d4963" },
-        { import_alg: { hash: "SHA-512" },
-          expected: "9dd589ae5e75b6fb8d453c072cc05e6f5eb3d29034d3a0df2559ffe158f3f99fef98a9d1ab2fca459cceea0be3cb7aa3269d77fc9382b56a9cd0571851339938" },
-        { import_alg: { hash: "SHA-1" },
-          expected: "0540c587e7ee607fb4fd5e814438ed50f261c244" },
+        { expected: "5eb53aef0197bdcf7bedb58e40197b1df9901ff8d17e54cce3bcfecb8a2dea40" },
+        { import_alg: { hash: "SHA-384" }, expected: "6a04fdeebfb75186af1e823692016d08e9e0abb57f9b82a331f739bfa5b23eee7eaa9290edf3c3fd2d2c471bdc557fc9" },
+        { import_alg: { hash: "SHA-512" }, expected: "bff8b1b1ccf7044de616b2e17dfbbea603f99957097d9a7f0c7359af96a1e238f413d0e3a36969f9b4eb268ccc2a55491645da0c96100a6ac736f4816e66ecab" },
+        { import_alg: { hash: "SHA-1" }, expected: "d9cf96fcf5e3d2a5f21971c53b29f0b82eb237cb" },
         { sign_alg: { name: "ECDSA" }, exception: "TypeError: cannot sign using \"HMAC\" with \"ECDSA\" key" },
 
         { sign_key: { fmt: "jwk",
                       key: { kty: "oct",
                              alg: "HS256",
-                             k: "c2VjcmV0S0VZ" } },
-          expected: "76d4f1b22d7544c34e86380c9ab7c756311810dc31e4af3b705045d263db1212" },
+                             k: "MDEyMzQ1Njc4OWFiY2RlZg" } },
+          expected: "5eb53aef0197bdcf7bedb58e40197b1df9901ff8d17e54cce3bcfecb8a2dea40" },
         { sign_key: { fmt: "jwk",
                       key: { kty: "oct",
                              alg: "HS256",
                              key_ops: [ "sign" ],
-                             k: "c2VjcmV0S0VZ" } },
+                             k: "MDEyMzQ1Njc4OWFiY2RlZg" } },
           verify: true,
           expected: true },
 
@@ -248,7 +245,15 @@ let hmac_tsuite = {
         { verify: true, import_alg: { hash: "SHA-384" }, expected: true },
         { verify: true, import_alg: { hash: "SHA-512" }, expected: true },
         { verify: true, import_alg: { hash: "SHA-1" }, expected: true },
-        { verify: true, verify_key: { key: "c2VjcmV0S0VZMg" }, expected: false },
+        { verify: true, verify_key: { key: "MDEyMzQ1Njc4OWFiY2RlZw" }, expected: false },
+
+        { sign_key: { key: "c2VjcmV0S0VZ", fmt: "raw" },
+          skip: async () => !await has_short_secret(),
+          expected: "76d4f1b22d7544c34e86380c9ab7c756311810dc31e4af3b705045d263db1212" },
+        { sign_key: { key: "c2VjcmV0S0VZ", fmt: "raw" },
+          verify_key: { key: "c2VjcmV0S0VZ", fmt: "raw" },
+          verify: true, skip: async () => !await has_short_secret(),
+          expected: true },
 ]};
 
 let rsassa_pkcs1_v1_5_tsuite = {
@@ -258,8 +263,8 @@ let rsassa_pkcs1_v1_5_tsuite = {
     prepare_args: p,
     opts: {
         text: "TExt-T0-SiGN",
-        sign_key: { key: "rsa.pkcs8", fmt: "pkcs8" },
-        verify_key: { key: "rsa.spki", fmt: "spki" },
+        sign_key: { key: "rsa_2048.pkcs8", fmt: "pkcs8" },
+        verify_key: { key: "rsa_2048.spki", fmt: "spki" },
         import_alg: {
             name: "RSASSA-PKCS1-v1_5",
             hash: "SHA-256",
@@ -270,21 +275,18 @@ let rsassa_pkcs1_v1_5_tsuite = {
     },
 
     tests: [
-        { expected: "b126c528abd305dc2b7234de44ffa2190bd55f57087f75620196e8bdb05ba205e52ceca03e4799f30a6d61a6610878b1038a5dd869ab8c04ffe80d49d14407b2c2fe52ca78c9c409fcf7fee26188941f5072179c2bf2de43e637b089c32cf04f14ca01e7b9c33bbbec603b2815de0180b12a3269b0453aba158642e00303890d" },
-        { import_alg: { hash: "SHA-512" },
-          expected: "174adca014132f5b9871e1bda2c23fc50f57673c6915b9170d601c626022a03d66c1b8c2a4b8efa08edee83ad27cc05c0d33c7a52a9125fa5be0f99be40483d8123570f91d53f2af51ef0f2b43987182fd114db242f146ea0d7c4ead5d4a11043f83e67d5400fc66dc2b08d7d63122fcd11b495fb4115ecf57c51994f6c516b9" },
-        { import_alg: { hash: "SHA-1" },
-          expected: "0cc6377ae31a1b09a7c0a18d12e785e9734565bdeb808b3e41d8bc03adab9ffbd8b1764830fea8f1d8f327034f24296f3aad6112cc3a380db6ef01989f8f9cb608f75b1d9558c36785b6f932ee06729b139b5f02bb886fd1d4fb0f06246064993a421e55579c490c77c27a44c7cc0ea7dd6579cc69402177712ba0f69cac967d" },
+        { expected: "48687efe2b2fc698c2d6d9648b41fecf587def2a3c3d5795a4dcc8e60250d539672e430a0b70c36ca45cdf7ed84f2a99827c33a2c309394f7ab44fdfbcd52073b9c9c7079f21ef1a3fbf14e6b66ca586f6c2ace818f1eb479c9e929f70081c08eaf23e9f23e7feac7cbf93ca720e6af6a9ebf40861665d6fe0d7bc6a6fa2e8415ab9b3a6673c9d12c9c891aa794f3b7aee9990d413fb825bda77976adc56e817a2eddec459482cd6ff398f220b6ca1ec147d57e2bd4590d7337f5e7af4892cf5ad0299273e7843be7c1953d85e699622c804304b90b46797a76963c1ec8be0cf79f6eda66d03ddd61d5901286e447fbb51637329ccccb4a85e214baf723d12bf" },
+        { import_alg: { hash: "SHA-512" }, expected: "8d60d31f11f4e0ed4d384634334aa1013678b349fa2dece4154d4fa77867e2383beb3f791ff9ce6cabad5785f1d6e60546b73f1f543d2fc91e06444455d6b6b7fbd2ba851a860dc7d1f5572641eec2f3c787a4861c52ed1d77fb576614f9c3d28aee1d2f6100292dbf00a5f7185fb45fbd111440b79d9c4b7af5f8c044a4ee213cd8947a1d48cbd338b644c201eae18f9821e1866bc177bdfbdbef8661d05b11e0f99c8294ac1c4c25dab49bea1df4037e17ad60bbe0fafa628c8411227cf1e1fc2fab773f7d304c76d07ab77122433d322f977a9c506b3cae36499fef144e648651be7e9494389a9d3b0baee81375ca8cc2cbb410be4338231bb0fe8c087a13" },
+        { import_alg: { hash: "SHA-1" }, expected: "65a588e506a605db6bcf6e4d69b6fa79c9fbbc46ba3c776b394252fd82dad14f6fa1e685e9f79755e37984b4cd21886b77fb49081ee068ba340f3d7532427e0fbe9dfb20b9cae00825ea599a05c940f1b21babfb96381b7c5a5c63f2dda314264b379402fa8a2d1f113d60c56f5093c36f113edb0b4524d2c8f55ef79bf10ce9cffa723e01d99ee89766d97e2b68c9f20ff6ef603e4815d4acf9c9b9ccb226bfe8a80d3e7a55e04b6130ab836531551c9b6f714222d37152654edd14b2a374f54a6bf08c07a43fd422bf732abc4aaab45ffe2d4159480bb3fcb20bed702d836e4d0efb2a73aaf1be9d7e3755ed3fd30c135a45fe2327801a480eb342e93eb565" },
 
         { verify: true, expected: true },
         { verify: true, import_alg: { hash: "SHA-512" }, expected: true },
         { verify: true, import_alg: { hash: "SHA-1" }, expected: true },
-        { verify: true, verify_key: { key: "rsa2.spki" }, expected: false },
-        { verify: true, sign_key: { key: "rsa.jwk", fmt: "jwk" }, expected: true },
-        { sign_key: { key: "rsa.jwk", fmt: "jwk" },
-          expected: "b126c528abd305dc2b7234de44ffa2190bd55f57087f75620196e8bdb05ba205e52ceca03e4799f30a6d61a6610878b1038a5dd869ab8c04ffe80d49d14407b2c2fe52ca78c9c409fcf7fee26188941f5072179c2bf2de43e637b089c32cf04f14ca01e7b9c33bbbec603b2815de0180b12a3269b0453aba158642e00303890d" },
-        { verify: true, sign_key: { key: "rsa.jwk", fmt: "jwk" },
-          verify_key: { key: "rsa.pub.jwk", fmt: "jwk" }, expected: true },
+        { verify: true, verify_key: { key: "rsa2_2048.spki" }, expected: false },
+        { verify: true, sign_key: { key: "rsa_2048.jwk", fmt: "jwk" }, expected: true },
+        { sign_key: { key: "rsa_2048.jwk", fmt: "jwk" }, expected: "48687efe2b2fc698c2d6d9648b41fecf587def2a3c3d5795a4dcc8e60250d539672e430a0b70c36ca45cdf7ed84f2a99827c33a2c309394f7ab44fdfbcd52073b9c9c7079f21ef1a3fbf14e6b66ca586f6c2ace818f1eb479c9e929f70081c08eaf23e9f23e7feac7cbf93ca720e6af6a9ebf40861665d6fe0d7bc6a6fa2e8415ab9b3a6673c9d12c9c891aa794f3b7aee9990d413fb825bda77976adc56e817a2eddec459482cd6ff398f220b6ca1ec147d57e2bd4590d7337f5e7af4892cf5ad0299273e7843be7c1953d85e699622c804304b90b46797a76963c1ec8be0cf79f6eda66d03ddd61d5901286e447fbb51637329ccccb4a85e214baf723d12bf" },
+        { verify: true, sign_key: { key: "rsa_2048.jwk", fmt: "jwk" },
+          verify_key: { key: "rsa_2048.pub.jwk", fmt: "jwk" }, expected: true },
         { verify: true,
           generate_keys: { alg: { name: "RSASSA-PKCS1-v1_5",
                                   modulusLength: 2048,
@@ -295,16 +297,26 @@ let rsassa_pkcs1_v1_5_tsuite = {
           expected: true },
         { verify: true,
           sign_key: { key: { kty: "RSA",
-                             n: "yUmxoJC8VAM5hyYZa-XUBZg1N1ywFMPUpWsF1kaSGed98P3XUgPzgX80wpyzd5qdGuALqnf2lMc7O8PrGBtO5YrvQlI96NX0jUo5bc5wz220ob3AUCeQnTfx-UFqM4pCwjoDSo2PlphJdWgFYymGBaBCJgnENQL9H1N_8_yNiN8",
+                             n: "y6kioHnAkrHRi1Q-9Wgfqi7NT2y1Fi6xLlhfFi1cA5k1_5Sy33xsH33zZD031jlapK9djoVvnvvjlweU2VLPdn08XxX75V2byLJ-oSUampyU9e7eN2DxN48llaDAGDLdjzs8f8OTXyBbF5YUQphke2CdNCjgVSIvDea_-JBHIlBzprjSe8R0SiIUs34cSxh6iEDcM3NL0ToC9T_56XHpfGan8D6Te9ReYwCqzOIK6xG7nq95mOMIax2gr4u3tF9jc1VVCi5eVoqdBZBcFi0KQ7d0pKZ6P-1j7gPiUtlpaZ0Kcy-TK2lEnCqDSgOppRBMXDHDvan8g4v8BmohcozpTQ",
                              e: "AQAB",
-                             d: "j06DQyCopFujYoASi0oWmGEUSjUYO8BsrdSzVCnsLLsuZBwlZ4Peouyw4Hl2IIoYniCyzYwZJzVtC5Dh2MjgcrJTG5nX3FfheuabGl4in0583C51ZYWlVpDvBWw8kJTfXjiKH4z6ZA9dWdT5Y3aH_kOf-znUc7eTvuzISs61x_k",
-                             p: "9ASb2yw5b8d7unrFuOyy4EDcPbnzEpbuVGASeHPqkORwHsqeGbfwGlhDYSYrY0HCwUsSBSFcO3SDeu0Z0zSvFQ",
-                             q: "0yvzzgHo_PGYSlVj-M3965AwQF2wTXz82MZHv6EfcCHKuBfCSecr-igqLHhzfynAQjjf39VrXuPuRL23REF1Iw",
-                             dp: "pUXJ2jSl4lOWNcOZz5phvQmxIg2j2N9pJLS9TeAU63YNio1pb7npYa6OVGpp0JxlsE2MMvVZZtuPgd69MxPn0Q",
-                             dq: "RZoqDM-iXKTA3ldQ0TQMKnVnAgAfWRsGN-j6wxW3R_1LVOw31KYGX7iXVfsJjnNTdEBMwfkVH7yezzd8zVmJ4w",
-                             qi: "2REPnRQIaLsya5wlwFw0whwPaAbTZp2jfguhtg5gou_Yru7Cxz_b83YFPgoI6xuGE1OXsWkRTToS8FuIWCrNBQ" },
+                             d: "KM9lIWwUUzDvsPA6R3nMcpE7UfGSHfZQSd2qfCqtuAjhAax95XusvOjDt2_u-u32RG7hm_gQJHcMJYz-3keSTAePa-xfVBhcaaye5FKnkJjU3q01eTpjS8NTADc8lvzGWffASUfbBaJZrpHD0I5yACkdh0Czp0uYyzvUdw4OOwkxbaIOGlIXVqfq3v6-fV9ueracB3IS5YZDmfE7hJ-2ZUiWT-IcTdU0FpnA8OVpdHan20_60bKlVAZAyIGijv7uhqPED4v2GC8s5wyZqjguYb4pkBmh2CiGj4nb9q2ooT2-qlXDic1bduozZ49RRp8fFYazsvc14OJ39Sfi2reH7w",
+                             p: "755HPt5_pAiPhUdBR-4WtpGc0QoGLraCvUiEC-_2hw7_J-QMjZRHr0pogtC_jYSqbxSPv93kRvclYcg0UXBXYwk-ASyh1fd4_oB-6od_63PBAm9-ctnj5UCz2zMoqI84RxJkawJEkvsjtb0s9qSkfdM_sr9XW0sauh-Qqpq1sYc",
+                             q: "2ZWJ8GWK4VZlfY8AkzadoS8aMxBu8vyJYbjXxumAoL0iMFG9i4ZOMt3163HNFNkwhoEj-3gfeaeY1APctxBziarpVpaj9hagETJHVtrFyZ3w8WX-a7yA6xHuNXMca5wENo37LpAmUP5q1AbVzkPBDGKlD-sEH0srRMZO00yjk4s",
+                             dp: "uwJAgGSOIas8t7vgyw6aU2pZhRvZr2NpreiGhfqF4OpnYO6ujWCIgdoErvPUS9KaYY8ekZPPsUL5vdLOYjDXQsfXyHrY43D80UPfyZJu14fDvu7dNS2wmx9gP1cyCDuepHlKPenLMxslx5UZHnVom3rfX9XNi8aV2WUBNuT_oMk",
+                             dq: "rAiRJLKUiTAPVKQBd2QCY9PjKia_In3LfalxagNrQSvpYTzv2eZZ49wdOYgj92z18hMfSQ-kC0MZEeDv3Qoz39BzZ5P5lXQ0IQSY5TJamdu4CpVzAOntIG9v4XDfMrILnrrJs_ojYXyXKIcy-0AU3d8M1TYjbz62ukz1PBnnZ5s",
+                             qi: "tgRJuNqgvrG-mKf_vd_LhbWGTD5Tb5LzPotcakpX14SRjodF0fEaYboqlPnK5jfn-u31WsRjHjwZdKSGizTSP0_M-YFzDGjhjiiZE_fh9eEnO5OKvRHEjFmIUaJrJn0Y5YpJ_zaX3YTjdRsptcL9wh4Ybn_l1IoGhMd1eam0MAo" },
                       fmt: "jwk" },
           expected: true },
+
+        { sign_key: { key: "rsa.pkcs8", fmt: "pkcs8" },
+          skip: async () => !await has_rsa_1024(),
+          expected: "b126c528abd305dc2b7234de44ffa2190bd55f57087f75620196e8bdb05ba205e52ceca03e4799f30a6d61a6610878b1038a5dd869ab8c04ffe80d49d14407b2c2fe52ca78c9c409fcf7fee26188941f5072179c2bf2de43e637b089c32cf04f14ca01e7b9c33bbbec603b2815de0180b12a3269b0453aba158642e00303890d" },
+        { verify: true, sign_key: { key: "rsa.pkcs8", fmt: "pkcs8" },
+          verify_key: { key: "rsa.spki", fmt: "spki" },
+          skip: async () => !await has_rsa_1024(), expected: true },
+        { verify: true, sign_key: { key: "rsa.jwk", fmt: "jwk" },
+          verify_key: { key: "rsa.pub.jwk", fmt: "jwk" },
+          skip: async () => !await has_rsa_1024(), expected: true },
 ]};
 
 let rsa_pss_tsuite = {
@@ -314,8 +326,8 @@ let rsa_pss_tsuite = {
     prepare_args: p,
     opts: {
         text: "TExt-T0-SiGN",
-        sign_key: { key: "rsa.pkcs8", fmt: "pkcs8" },
-        verify_key: { key: "rsa.spki", fmt: "spki" },
+        sign_key: { key: "rsa_2048.pkcs8", fmt: "pkcs8" },
+        verify_key: { key: "rsa_2048.spki", fmt: "spki" },
         import_alg: {
             name: "RSA-PSS",
             hash: "SHA-256",
@@ -327,19 +339,19 @@ let rsa_pss_tsuite = {
     },
 
     tests: [
-        { expected: "c126f05ea6e13b3208540bd833f5886d95fe2c89f9b3102b564c9da3bc0c00d224e6ed9be664dee61dfcc0eee790f816c5cf6a0ffc320112d818b72d57de9adbb31d239c225d42395c906bde719bf4ad21c18c679d70186d2efc044fc4995773c5085c64c6d9b7a5fc96dd28176e2cd702a9f35fe64b960f21523ec19bb44408" },
-        { import_alg: { hash: "SHA-512" }, expected: "3764287839843d25cb8ad109d0ffffd54a8f47fae02e9d2fa8a9363a7b0f98d0ede417c57c0d99a8c11cd502bbc95767a5f437b99cb30341c7af840889633e08cfdaae472bed3e68d451c67182ccd583457c6a9cf81c7e17fb391606f1bc02a83253975f153582ca1c31e9ba9b89dec4bf1d2a9b7b5024dd4dde317432ff26b1" },
-        { import_alg: { hash: "SHA-1" }, expected: "73d39d22b028b13142b257d405a4a09d0622b97ef7b74e0953274744a76fedee0f283b678cfcaa8e4c38ef84033259f84c59ae987f9d049adea4379a9b0addb9f8b53ee6b64a4e32d8165d057444a1056706da648b88c6a4613022e03be5b6b9e8948d9527a95478f871bfe88dbc67127b038520af3400b942c85e0733bcad27" },
+        { expected: "084918d776a06482c9c6a7d529df3cc046f5eb5bdb06fc8d4aec604e20e97f53c2272270d182add728439726b88e3e1f63128e170fb3271737543bcef1c28c4bfc5d51b093a56323ccb663d7abeece24a7bad7966e2ea21be2d874dc4fbe019aa52c72ae567a465a789a9e4d9f68804b9652bb332d52759f754236dc9253056de82d51508840189d1a49c98acfab01be0b40421bf9895992b519513a4b64c5f65bae63ebd0a07dc0c9d164ddfa9461f66861fec7821b63b18cd0b657844c00e044e504072fa2f45c85154a492fa4165e2f4ffb642bc907086e073f3d689d999bf869b999c7e156a43dce3a815f0335b8f20654f99e382072c11222c7aeb96fd2" },
+        { import_alg: { hash: "SHA-512" }, expected: "aa452495738225c31825183d671088a87aa9d88998de28329f48c4df4aea2f1bffc8fdc69164f94c7d5beaf77678be035d13bd6bb91dca793bd725d3700a2a984a164c85ad535a826833aa2c702e509da493493067267608fe93f55458c49fd7771ece2f07e6c18bd8c1b298bed36838495e8f0277a87526ca7855854a006c33b4651dca3fb18ce05401090337d062d7f94a62d9d5f809a5ef4519569c6ea7ca5845c1f84946b41830c2ec271e81dc8d1cd1e007d087276cef32b3116c9a61fe646ef08b2769efba6f10520e842e5979bc9d54d3198e706e768a027d6e5e383d189131f58de47c5075f1cdcac5e89f4e6ef62ff995b839dc35dee554a71e4e88" },
+        { import_alg: { hash: "SHA-1" }, expected: "a05735ca2f16a867663941e01a3635968c84ab5ae98e1d1af34c323c220825d704557fe4f51f251b86e3103af77a3bab6dd252d6f5e004c9ada87bb9c3cc5bd5871b010d81f468c61ed6f5e17aa0323f0244ab41e4021f150a3f3b3e5f0ba18b71eed29e1db8b7dc124152f6a21af41566dab03a1f1a06f8db207b1b459935662918ec31c10866eb05b189b9a1ff09d2c11846090f9b45e8d9af94087a16f64e7ba8a5a36cec6a0d86be814af81ed27626bf2ca2a72e0ae7a7008d3ecbb65d98f1bcb0f2cd4217eeba6286eeb8677af4da5bee95c8522fb354430299cfd9f92898bc8a823c5a276ee36691c4354f2afb84be9a0e0923215625923c7302af32a9" },
 
         { verify: true, expected: true },
         { verify: true, import_alg: { hash: "SHA-512" }, expected: true },
         { verify: true, sign_alg: { saltLength: 32 }, expected: true },
         { verify: true, import_alg: { hash: "SHA-512" }, sign_alg: { saltLength: 32 },
           expected: true },
-        { verify: true, verify_key: { key: "rsa2.spki" }, expected: false },
+        { verify: true, verify_key: { key: "rsa2_2048.spki" }, expected: false },
 
-        { verify: true, sign_key: { key: "rsa.jwk", fmt: "jwk" },
-          verify_key: { key: "rsa.pub.jwk", fmt: "jwk" }, expected: true },
+        { verify: true, sign_key: { key: "rsa_2048.jwk", fmt: "jwk" },
+          verify_key: { key: "rsa_2048.pub.jwk", fmt: "jwk" }, expected: true },
         { verify: true,
           generate_keys: { alg: { name: "RSA-PSS",
                                   modulusLength: 2048,
@@ -348,6 +360,14 @@ let rsa_pss_tsuite = {
                            extractable: true,
                            usage: [ "sign", "verify" ] },
           expected: true },
+
+        { sign_key: { key: "rsa.pkcs8", fmt: "pkcs8" },
+          skip: async () => !await has_rsa_1024(),
+          expected: "c126f05ea6e13b3208540bd833f5886d95fe2c89f9b3102b564c9da3bc0c00d224e6ed9be664dee61dfcc0eee790f816c5cf6a0ffc320112d818b72d57de9adbb31d239c225d42395c906bde719bf4ad21c18c679d70186d2efc044fc4995773c5085c64c6d9b7a5fc96dd28176e2cd702a9f35fe64b960f21523ec19bb44408" },
+        { verify: true, sign_key: { key: "rsa.pkcs8", fmt: "pkcs8" },
+          verify_key: { key: "rsa.spki", fmt: "spki" },
+          sign_alg: { saltLength: 32 },
+          skip: async () => !await has_rsa_1024(), expected: true },
 ]};
 
 let ecdsa_tsuite = {
