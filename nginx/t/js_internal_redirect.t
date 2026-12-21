@@ -85,6 +85,27 @@ $t->write_file('test.js', <<EOF);
         } else if (r.variables.arg_decoded) {
             r.internalRedirect('/redirect?b=' + r.args.decoded);
 
+        } else if (r.variables.arg_empty == 'caught') {
+            try {
+                r.internalRedirect('');
+                r.return(200, 'no exception');
+
+            } catch (e) {
+                r.return(200, e.name + ': ' + e.message);
+            }
+
+        } else if (r.variables.arg_empty == 'uncaught') {
+            r.internalRedirect('');
+
+        } else if (r.variables.arg_empty == 'preserve') {
+            r.internalRedirect('/redirect');
+
+            try {
+                r.internalRedirect('');
+
+            } catch (e) {
+            }
+
         } else {
             if (r.variables.arg_a) {
                 r.internalRedirect('/redirect?b=' + r.variables.arg_a);
@@ -108,7 +129,7 @@ $t->write_file('test.js', <<EOF);
 
 EOF
 
-$t->try_run('no njs available')->plan(6);
+$t->try_run('no njs available')->plan(9);
 
 ###############################################################################
 
@@ -122,6 +143,12 @@ like(http_get('/test?quoted=1'), qr/200 .*redirect/s,
 	'quoted redirect');
 like(http_get('/test?decoded=A%0d%0aInjected:%201'), qr/500 Internal Server/s,
 	'unsafe redirect args');
+like(http_get('/test?empty=caught'), qr/200 OK.*TypeError: uri is empty/s,
+	'empty redirect caught');
+like(http_get('/test?empty=uncaught'), qr/500 Internal Server/s,
+	'empty redirect uncaught');
+like(http_get('/test?empty=preserve'), qr/200 OK.*redirect/s,
+	'empty redirect preserves previous');
 get('/destroyed_ctx', 'If-Match: tt');
 
 ###############################################################################

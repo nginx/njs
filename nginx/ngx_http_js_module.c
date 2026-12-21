@@ -6281,6 +6281,7 @@ static JSValue
 ngx_http_qjs_ext_internal_redirect(JSContext *cx, JSValueConst this_val,
     int argc, JSValueConst *argv)
 {
+    ngx_str_t            uri;
     ngx_http_js_ctx_t   *ctx;
     ngx_http_request_t  *r;
 
@@ -6301,10 +6302,15 @@ ngx_http_qjs_ext_internal_redirect(JSContext *cx, JSValueConst this_val,
                          "internalRedirect cannot be called while filtering");
     }
 
-    if (ngx_qjs_string(cx, r->pool, argv[0], &ctx->redirect_uri) != NGX_OK) {
+    if (ngx_qjs_string(cx, r->pool, argv[0], &uri) != NGX_OK) {
         return JS_EXCEPTION;
     }
 
+    if (uri.len == 0) {
+        return JS_ThrowTypeError(cx, "uri is empty");
+    }
+
+    ctx->redirect_uri = uri;
     ctx->status = NGX_DONE;
 
     return JS_UNDEFINED;
