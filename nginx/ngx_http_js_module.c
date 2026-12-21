@@ -7289,7 +7289,9 @@ ngx_http_qjs_ext_send_buffer(JSContext *cx, JSValueConst this_val,
             return JS_EXCEPTION;
         }
 
-        flush = JS_ToBool(cx, value);
+        if (!JS_IsUndefined(value)) {
+            flush = JS_ToBool(cx, value);
+        }
         JS_FreeValue(cx, value);
 
         value = JS_GetPropertyStr(cx, flags, "last");
@@ -7297,7 +7299,9 @@ ngx_http_qjs_ext_send_buffer(JSContext *cx, JSValueConst this_val,
             return JS_EXCEPTION;
         }
 
-        last_buf = JS_ToBool(cx, value);
+        if (!JS_IsUndefined(value)) {
+            last_buf = JS_ToBool(cx, value);
+        }
         JS_FreeValue(cx, value);
     }
 
