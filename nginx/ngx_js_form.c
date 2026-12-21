@@ -358,7 +358,15 @@ ngx_js_form_parse_multipart(ngx_pool_t *pool, u_char *body, size_t len,
         }
 
         p = headers_end + sizeof("\r\n\r\n") - 1;
-        scan = p;
+
+        /*
+         * A body part with no content ends right after its header
+         * block, in which case the CRLF that terminates the headers
+         * is also the CRLF of the following delimiter, so the search
+         * for the delimiter starts at that CRLF.
+         */
+
+        scan = headers_end + sizeof("\r\n") - 1;
 
         for ( ;; ) {
             next = ngx_js_form_find(scan, end, (u_char *) "\r\n--", 4);
@@ -377,7 +385,7 @@ ngx_js_form_parse_multipart(ngx_pool_t *pool, u_char *body, size_t len,
             scan = next + sizeof("\r\n--") - 1;
         }
 
-        part_end = next;
+        part_end = (next < p) ? p : next;
 
         if (is_file) {
             value.len = 0;
