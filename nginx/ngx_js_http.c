@@ -762,6 +762,11 @@ ngx_js_http_read_handler(ngx_event_t *rev)
         b = http->buffer;
         size = b->end - b->last;
 
+        if (size == 0) {
+            ngx_js_http_error(http, "too big response header");
+            return;
+        }
+
         n = c->recv(c, b->last, size);
 
         if (n > 0) {
