@@ -1,0 +1,78 @@
+name: ssl
+
+on:
+  pull_request:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
+jobs:
+  ssl:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: OpenSSL 4.1
+            flavor: openssl
+            version: 4.1.1
+          - name: BoringSSL
+            flavor: boringssl
+            version: 0.20261208.0
+          - name: AWS-LC
+            flavor: aws-lc
+            version: v5.19.0
+          - name: LibreSSL 4.4
+            flavor: libressl
+            version: 4.4.1
+    env:
+      CI_SSL: 'yes'
+      CI_SSL_FLAVOR: ${{ matrix.flavor }}
+      CI_SSL_VERSION: ${{ matrix.version }}
+
+    steps:
+      - name: Checkout njs
+        uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
+        with:
+          persist-credentials: false
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build zlib1g-dev libpcre2-dev \
+              libxml2-dev libxslt1-dev libedit-dev libio-socket-ssl-perl \
+              libtest-harness-perl
+
+      - name: Cache ${{ matrix.name }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/ssl
+          key: ssl-v1-${{ runner.os }}-${{ matrix.flavor }}-${{ matrix.version }}
+
+      - name: Build ${{ matrix.name }}
+        run: |
+          bash .github/scripts/ssl-ci.sh build-ssl \
+              "$CI_SSL_FLAVOR" "$CI_SSL_VERSION" "$HOME/.local/ssl"
+
+      - name: Prepare QuickJS and nginx
+        run: bash .github/scripts/ssl-ci.sh prepare
+
+      - name: Build and test CLI (${{ matrix.name }})
+        run: |
+          bash .github/scripts/ssl-ci.sh test-cli \
+              "$CI_SSL_FLAVOR" "$HOME/.local/ssl"
+
+      - name: Build and test nginx modules (${{ matrix.name }})
+        run: |
+          bash .github/scripts/ssl-ci.sh test-nginx \
+              "$CI_SSL_FLAVOR" "$HOME/.local/ssl"
