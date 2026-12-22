@@ -67,6 +67,7 @@ static void ngx_js_http_ssl_handshake(ngx_js_http_t *http);
 static ngx_int_t ngx_js_http_ssl_name(ngx_js_http_t *http);
 static void ngx_js_http_build_connect_request(ngx_js_http_t *http);
 static ngx_int_t ngx_js_http_process_connect_response(ngx_js_http_t *http);
+static ngx_int_t ngx_js_http_process_connect_headers(ngx_js_http_t *http);
 #endif
 
 
@@ -576,7 +577,23 @@ ngx_js_http_process_connect_response(ngx_js_http_t *http)
     ngx_log_debug1(NGX_LOG_DEBUG_EVENT, http->log, 0,
                    "js http proxy CONNECT status: %ui", hp->code);
 
-    for (;;) {
+    http->process = ngx_js_http_process_connect_headers;
+
+    return http->process(http);
+}
+
+
+static ngx_int_t
+ngx_js_http_process_connect_headers(ngx_js_http_t *http)
+{
+    ngx_int_t             rc;
+    ngx_buf_t            *b;
+    ngx_js_http_parse_t  *hp;
+
+    b = http->buffer;
+    hp = &http->http_parse;
+
+    for ( ;; ) {
         rc = ngx_js_http_parse_header_line(hp, b);
 
         if (rc == NGX_OK) {
