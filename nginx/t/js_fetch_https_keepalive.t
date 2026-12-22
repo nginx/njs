@@ -52,8 +52,6 @@ http {
             js_content test.https;
 
             js_fetch_keepalive 4;
-            js_fetch_ciphers HIGH:!aNull:!MD5;
-            js_fetch_protocols TLSv1.1 TLSv1.2;
             js_fetch_trusted_certificate myca.crt;
         }
 
@@ -61,8 +59,6 @@ http {
             js_content test.sni_isolation;
 
             js_fetch_keepalive 4;
-            js_fetch_ciphers HIGH:!aNull:!MD5;
-            js_fetch_protocols TLSv1.1 TLSv1.2;
             js_fetch_trusted_certificate myca.crt;
         }
 
@@ -70,8 +66,6 @@ http {
             js_content test.plain_vs_https_isolation;
 
             js_fetch_keepalive 4;
-            js_fetch_ciphers HIGH:!aNull:!MD5;
-            js_fetch_protocols TLSv1.1 TLSv1.2;
             js_fetch_trusted_certificate myca.crt;
         }
 
@@ -79,8 +73,6 @@ http {
             js_content test.verify_off_no_keepalive;
 
             js_fetch_keepalive 4;
-            js_fetch_ciphers HIGH:!aNull:!MD5;
-            js_fetch_protocols TLSv1.1 TLSv1.2;
             js_fetch_trusted_certificate myca.crt;
         }
     }
