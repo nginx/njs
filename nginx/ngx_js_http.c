@@ -2260,12 +2260,50 @@ found:
 static ngx_int_t
 ngx_js_http_keepalive_check_connection(ngx_connection_t *c)
 {
-    ssize_t  n;
+#if (NGX_SSL)
+    int      sslerr;
+#endif
     u_char   buf[1];
+    ssize_t  n;
 
     if (c->close || c->read->timedout) {
         return NGX_DECLINED;
     }
+
+#if (NGX_SSL)
+    if (c->ssl) {
+        if (c->ssl->last == NGX_ERROR || c->ssl->last == NGX_DONE) {
+            return NGX_DECLINED;
+        }
+
+        if (SSL_pending(c->ssl->connection) > 0) {
+            return NGX_DECLINED;
+        }
+
+        ERR_clear_error();
+
+        n = SSL_peek(c->ssl->connection, buf, 1);
+
+        if (n > 0) {
+            return NGX_DECLINED;
+        }
+
+        sslerr = SSL_get_error(c->ssl->connection, n);
+        ERR_clear_error();
+
+        if (sslerr == SSL_ERROR_WANT_READ) {
+            c->read->ready = 0;
+
+            if (ngx_handle_read_event(c->read, 0) != NGX_OK) {
+                return NGX_ERROR;
+            }
+
+            return NGX_OK;
+        }
+
+        return NGX_DECLINED;
+    }
+#endif
 
     n = recv(c->fd, buf, 1, MSG_PEEK);
 
@@ -2319,8 +2357,8 @@ ngx_js_http_free_keepalive_connection(ngx_js_http_t *http)
         return NGX_DONE;
     }
 
-    if (ngx_handle_read_event(c->read, 0) != NGX_OK) {
-        return NGX_ERROR;
+    if (ngx_js_http_keepalive_check_connection(c) != NGX_OK) {
+        return NGX_DONE;
     }
 
     ngx_log_debug2(NGX_LOG_DEBUG_EVENT, http->log, 0,
@@ -2392,10 +2430,6 @@ ngx_js_http_free_keepalive_connection(ngx_js_http_t *http)
     c->pool->log = ngx_cycle->log;
     c->read->log = ngx_cycle->log;
     c->write->log = ngx_cycle->log;
-
-    if (c->read->ready) {
-        ngx_js_http_keepalive_close_handler(c->read);
-    }
 
     return NGX_OK;
 }
