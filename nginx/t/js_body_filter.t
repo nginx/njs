@@ -80,6 +80,12 @@ http {
             js_body_filter test.prepend;
             proxy_pass http://127.0.0.1:8081/source;
         }
+
+        location /prohibited {
+            js_header_filter test.clear_content_length;
+            js_body_filter test.prohibited;
+            proxy_pass http://127.0.0.1:8081/source;
+        }
     }
 }
 
@@ -131,12 +137,29 @@ $t->write_file('test.js', <<EOF);
         r.done();
     }
 
+    function prohibited(r, data, flags) {
+        if (flags.last) {
+            var res = [() => r.finish(), () => r.return(200, 'X'),
+                       () => r.sendHeader()].map(fn => {
+                try {
+                    fn();
+                    return 'ok';
+
+                } catch (e) {
+                    return e.message;
+                }
+            });
+
+            r.sendBuffer(res.join(','), flags);
+        }
+    }
+
     export default {njs: test_njs, append, buffer_type, filter, forward,
-                    prepend, clear_content_length};
+                    prepend, prohibited, clear_content_length};
 
 EOF
 
-$t->try_run('no njs body filter')->plan(8);
+$t->try_run('no njs body filter')->plan(9);
 
 $t->run_daemon(\&http_daemon, port(8081));
 $t->waitforsocket('127.0.0.1:' . port(8081));
@@ -153,6 +176,9 @@ like(http_get('/filter?len=3'), qr/AAA#DDDD##$/, 'filter 3');
 like(http_get('/filter?len=2&dup=1'), qr/AAA#AAABB#BBDDDD#DDDD#$/,
 	'filter 2 dup');
 like(http_get('/prepend'), qr/XXXAAABBCDDDD$/, 'prepend');
+like(http_get('/prohibited'),
+	qr/cannot finish while filtering,cannot return while filtering,cannot send header while filtering$/,
+	'prohibited methods in body filter');
 
 ###############################################################################
 
