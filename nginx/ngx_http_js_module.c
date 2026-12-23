@@ -3021,12 +3021,20 @@ static njs_int_t
 ngx_http_js_ext_send_header(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
     njs_index_t unused, njs_value_t *retval)
 {
+    ngx_http_js_ctx_t   *ctx;
     ngx_http_request_t  *r;
 
     r = njs_vm_external(vm, ngx_http_js_request_proto_id,
                         njs_argument(args, 0));
     if (r == NULL) {
         njs_vm_type_error(vm, "\"this\" is not an external");
+        return NJS_ERROR;
+    }
+
+    ctx = ngx_http_get_module_ctx(r, ngx_http_js_module);
+
+    if (ctx->filter) {
+        njs_vm_type_error(vm, "cannot send header while filtering");
         return NJS_ERROR;
     }
 
@@ -3281,12 +3289,17 @@ ngx_http_js_ext_finish(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
         return NJS_ERROR;
     }
 
+    ctx = ngx_http_get_module_ctx(r, ngx_http_js_module);
+
+    if (ctx->filter) {
+        njs_vm_type_error(vm, "cannot finish while filtering");
+        return NJS_ERROR;
+    }
+
     if (ngx_http_send_special(r, NGX_HTTP_LAST) == NGX_ERROR) {
         njs_vm_error(vm, "failed to send response");
         return NJS_ERROR;
     }
-
-    ctx = ngx_http_get_module_ctx(r, ngx_http_js_module);
 
     ctx->status = NGX_OK;
 
@@ -3313,6 +3326,13 @@ ngx_http_js_ext_return(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
         return NJS_ERROR;
     }
 
+    ctx = ngx_http_get_module_ctx(r, ngx_http_js_module);
+
+    if (ctx->filter) {
+        njs_vm_type_error(vm, "cannot return while filtering");
+        return NJS_ERROR;
+    }
+
     if (ngx_js_integer(vm, njs_arg(args, nargs, 1), &status) != NGX_OK) {
         return NJS_ERROR;
     }
@@ -3321,8 +3341,6 @@ ngx_http_js_ext_return(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
         njs_vm_range_error(vm, "code is out of range");
         return NJS_ERROR;
     }
-
-    ctx = ngx_http_get_module_ctx(r, ngx_http_js_module);
 
     if (status < NGX_HTTP_BAD_REQUEST
         || !njs_value_is_null_or_undefined(njs_arg(args, nargs, 2)))
@@ -6190,11 +6208,15 @@ ngx_http_qjs_ext_finish(JSContext *cx, JSValueConst this_val,
         return JS_EXCEPTION;
     }
 
+    ctx = ngx_http_get_module_ctx(r, ngx_http_js_module);
+
+    if (ctx->filter) {
+        return JS_ThrowTypeError(cx, "cannot finish while filtering");
+    }
+
     if (ngx_http_send_special(r, NGX_HTTP_LAST) == NGX_ERROR) {
         return qjs_throw_error(cx, "failed to send response");
     }
-
-    ctx = ngx_http_get_module_ctx(r, ngx_http_js_module);
 
     ctx->status = NGX_OK;
 
@@ -7077,6 +7099,12 @@ ngx_http_qjs_ext_return(JSContext *cx, JSValueConst this_val,
         return JS_EXCEPTION;
     }
 
+    ctx = ngx_http_get_module_ctx(r, ngx_http_js_module);
+
+    if (ctx->filter) {
+        return JS_ThrowTypeError(cx, "cannot return while filtering");
+    }
+
     if (ngx_qjs_integer(cx, argv[0], &status) != NGX_OK) {
         return JS_EXCEPTION;
     }
@@ -7084,8 +7112,6 @@ ngx_http_qjs_ext_return(JSContext *cx, JSValueConst this_val,
     if (status < 0 || status > 999) {
         return JS_ThrowRangeError(cx, "code is out of range");
     }
-
-    ctx = ngx_http_get_module_ctx(r, ngx_http_js_module);
 
     if (status < NGX_HTTP_BAD_REQUEST || !JS_IsNullOrUndefined(argv[1])) {
         if (ngx_http_js_status_is_redirect(status)) {
@@ -7404,11 +7430,18 @@ static JSValue
 ngx_http_qjs_ext_send_header(JSContext *cx, JSValueConst this_val,
     int argc, JSValueConst *argv)
 {
+    ngx_http_js_ctx_t   *ctx;
     ngx_http_request_t  *r;
 
     r = ngx_http_qjs_request(cx, this_val);
     if (r == NULL) {
         return JS_EXCEPTION;
+    }
+
+    ctx = ngx_http_get_module_ctx(r, ngx_http_js_module);
+
+    if (ctx->filter) {
+        return JS_ThrowTypeError(cx, "cannot send header while filtering");
     }
 
     if (ngx_http_set_content_type(r) != NGX_OK) {
