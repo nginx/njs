@@ -337,7 +337,6 @@ built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-79.js	strict
 built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-80.js	strict
 built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-81.js	strict
 built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-90.js	strict
-built-ins/Object/getOwnPropertyDescriptor/primitive-symbol.js	strict
 built-ins/Object/internals/DefineOwnProperty/consistent-value-function-arguments.js	strict
 built-ins/Object/internals/DefineOwnProperty/consistent-value-function-caller.js	strict
 built-ins/Object/internals/DefineOwnProperty/consistent-value-regexp-dollar1.js	strict

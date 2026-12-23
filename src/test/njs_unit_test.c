@@ -4786,6 +4786,16 @@ static njs_unit_test_t  njs_test[] =
     { njs_str("delete Math.max.length"),
       njs_str("true") },
 
+    { njs_str("[delete 1..toFixed, 1..toFixed(1)]"),
+      njs_str("true,1.0") },
+
+    { njs_str("[delete true.toString, "
+                 "Boolean.prototype.hasOwnProperty('toString')]"),
+      njs_str("true,true") },
+
+    { njs_str("[delete Symbol('a').description, Symbol('a').description]"),
+      njs_str("true,a") },
+
     { njs_str("function f(a,b) {} "
                  "[f.length, delete f.length, f.length, delete f.length]"),
       njs_str("2,true,0,true") },
@@ -16568,6 +16578,15 @@ static njs_unit_test_t  njs_test[] =
     { njs_str("1..hasOwnProperty('b')"),
       njs_str("false") },
 
+    { njs_str("1..hasOwnProperty('toFixed')"),
+      njs_str("false") },
+
+    { njs_str("true.hasOwnProperty('valueOf')"),
+      njs_str("false") },
+
+    { njs_str("Symbol('a').hasOwnProperty('description')"),
+      njs_str("false") },
+
     { njs_str("'s'.hasOwnProperty('b')"),
       njs_str("false") },
 
@@ -16612,7 +16631,7 @@ static njs_unit_test_t  njs_test[] =
       njs_str("TypeError: cannot convert undefined argument to object") },
 
     { njs_str("Object.hasOwn(1, 'toString')"),
-      njs_str("true") },
+      njs_str("false") },
 
     { njs_str("Object.hasOwn('abc', '0')"),
       njs_str("true") },
@@ -17089,6 +17108,14 @@ static njs_unit_test_t  njs_test[] =
 
     { njs_str("Object.getOwnPropertyDescriptor(1, '0')"),
       njs_str("undefined") },
+
+    { njs_str("[1, true, Symbol('a')]"
+              ".map(v => Object.getOwnPropertyDescriptor(v, 'toString'))"
+              ".every(v => v === undefined)"),
+      njs_str("true") },
+
+    { njs_str("Number.prototype.a = 1; 1..propertyIsEnumerable('a')"),
+      njs_str("false") },
 
     { njs_str("'αβγδ'.propertyIsEnumerable('0')"),
       njs_str("true") },
