@@ -137,6 +137,10 @@ http {
             js_content test.update_failed;
         }
 
+        location /key_coerce {
+            js_content test.key_coerce;
+        }
+
         location /zones {
             js_content test.zones;
         }
@@ -414,19 +418,48 @@ $t->write_file('test.js', <<'EOF');
                       + `ttl:${valid}`);
     }
 
+    function key_coerce(r) {
+        var dict = ngx.shared.foo;
+        dict.clear();
+
+        var u8 = new Uint8Array([0xc3, 0x80]);
+        var buf = Buffer.from([0xc3, 0x80, 0x80]);
+
+        dict.set(u8, 'u8');
+        dict.set(buf, 'buf');
+        dict.set(null, 'null');
+        dict.set(undefined, 'undef');
+        dict.set(42, 'num');
+
+        var ok = dict.get('195,128') === 'u8'
+                 && dict.has(u8)
+                 && dict.get(buf.toString()) === 'buf'
+                 && dict.get('null') === 'null'
+                 && dict.get('undefined') === 'undef'
+                 && dict.get('42') === 'num'
+                 && dict.delete(u8)
+                 && !dict.has('195,128')
+                 && dict.pop(null) === 'null';
+
+        var keys = dict.keys().sort().join('|');
+        dict.clear();
+
+        r.return(200, ok ? 'ok' : keys);
+    }
+
     function zones(r) {
         r.return(200, Object.keys(ngx.shared).sort());
     }
 
     export default { add, capacity, chain, clear, del, free_space, get,
-                     has, incr, incr_invalid, items, keys, name,
+                     has, incr, incr_invalid, items, key_coerce, keys, name,
                      njs: test_njs, pop, replace, set, set_clear, size,
                      ttl, zones, overflow, update_failed };
 EOF
 
 $t->try_run('no js_shared_dict_zone');
 
-$t->plan(78);
+$t->plan(79);
 
 ###############################################################################
 
@@ -636,6 +669,13 @@ TODO: {
 local $TODO = 'not yet' unless has_version('0.8.8');
 
 like(http_get('/overflow'), qr/SharedMemoryError/, 'overflow exception');
+
+}
+
+TODO: {
+local $TODO = 'not yet' unless has_version('1.0.4');
+
+like(http_get('/key_coerce'), qr/^ok$/m, 'non-string keys coerced to string');
 
 }
 
