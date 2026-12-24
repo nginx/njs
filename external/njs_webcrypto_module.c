@@ -783,6 +783,22 @@ static njs_int_t    njs_webcrypto_crypto_key_proto_id;
 
 
 static njs_int_t
+njs_webcrypto_buffer_source(njs_vm_t *vm, njs_str_t *dst, njs_value_t *src,
+    const char *name)
+{
+    if (njs_slow_path(!njs_value_is_buffer(src)
+                      && !njs_value_is_data_view(src)
+                      && !njs_value_is_array_buffer(src)))
+    {
+        njs_vm_type_error(vm, "%s must be a BufferSource", name);
+        return NJS_ERROR;
+    }
+
+    return njs_vm_value_to_bytes(vm, dst, src);
+}
+
+
+static njs_int_t
 njs_ext_cipher(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
     njs_index_t encrypt, njs_value_t *retval)
 {
@@ -827,7 +843,8 @@ njs_ext_cipher(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
         goto fail;
     }
 
-    ret = njs_vm_value_to_bytes(vm, &data, njs_arg(args, nargs, 3));
+    ret = njs_webcrypto_buffer_source(vm, &data, njs_arg(args, nargs, 3),
+                                      "data");
     if (njs_slow_path(ret != NJS_OK)) {
         goto fail;
     }
@@ -988,7 +1005,8 @@ njs_cipher_aes_gcm(njs_vm_t *vm, njs_str_t *data, njs_webcrypto_key_t *key,
         return NJS_ERROR;
     }
 
-    ret = njs_vm_value_to_bytes(vm, &iv, njs_value_arg(&lvalue));
+    ret = njs_webcrypto_buffer_source(vm, &iv, njs_value_arg(&lvalue),
+                                      "AES-GCM algorithm.iv");
     if (njs_slow_path(ret != NJS_OK)) {
         return NJS_ERROR;
     }
@@ -1066,7 +1084,8 @@ njs_cipher_aes_gcm(njs_vm_t *vm, njs_str_t *data, njs_webcrypto_key_t *key,
 
     value = njs_vm_object_prop(vm, options, &string_ad, &lvalue);
     if (value != NULL && !njs_value_is_undefined(value)) {
-        ret = njs_vm_value_to_bytes(vm, &aad, value);
+        ret = njs_webcrypto_buffer_source(vm, &aad, value,
+                                          "AES-GCM algorithm.additionalData");
         if (njs_slow_path(ret != NJS_OK)) {
             ret = NJS_ERROR;
             goto fail;
@@ -1281,7 +1300,8 @@ njs_cipher_aes_ctr(njs_vm_t *vm, njs_str_t *data, njs_webcrypto_key_t *key,
         return NJS_ERROR;
     }
 
-    ret = njs_vm_value_to_bytes(vm, &iv, value);
+    ret = njs_webcrypto_buffer_source(vm, &iv, value,
+                                      "AES-CTR algorithm.counter");
     if (njs_slow_path(ret != NJS_OK)) {
         return NJS_ERROR;
     }
@@ -1483,7 +1503,7 @@ njs_cipher_aes_cbc(njs_vm_t *vm, njs_str_t *data, njs_webcrypto_key_t *key,
         return NJS_ERROR;
     }
 
-    ret = njs_vm_value_to_bytes(vm, &iv, value);
+    ret = njs_webcrypto_buffer_source(vm, &iv, value, "AES-CBC algorithm.iv");
     if (njs_slow_path(ret != NJS_OK)) {
         return NJS_ERROR;
     }
@@ -2059,7 +2079,8 @@ njs_ext_derive(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
             goto fail;
         }
 
-        ret = njs_vm_value_to_bytes(vm, &salt, value);
+        ret = njs_webcrypto_buffer_source(vm, &salt, value,
+                                          "PBKDF2 algorithm.salt");
         if (njs_slow_path(ret != NJS_OK)) {
             goto fail;
         }
@@ -2111,7 +2132,8 @@ njs_ext_derive(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
             goto fail;
         }
 
-        ret = njs_vm_value_to_bytes(vm, &salt, value);
+        ret = njs_webcrypto_buffer_source(vm, &salt, value,
+                                          "HKDF algorithm.salt");
         if (njs_slow_path(ret != NJS_OK)) {
             goto fail;
         }
@@ -2122,7 +2144,8 @@ njs_ext_derive(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
             goto fail;
         }
 
-        ret = njs_vm_value_to_bytes(vm, &info, value);
+        ret = njs_webcrypto_buffer_source(vm, &info, value,
+                                          "HKDF algorithm.info");
         if (njs_slow_path(ret != NJS_OK)) {
             goto fail;
         }
@@ -2245,7 +2268,8 @@ njs_ext_digest(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
         goto fail;
     }
 
-    ret = njs_vm_value_to_bytes(vm, &data, njs_arg(args, nargs, 2));
+    ret = njs_webcrypto_buffer_source(vm, &data, njs_arg(args, nargs, 2),
+                                      "data");
     if (njs_slow_path(ret != NJS_OK)) {
         goto fail;
     }
@@ -4046,7 +4070,7 @@ njs_webcrypto_import_key_internal(njs_vm_t *vm, njs_webcrypto_key_format_t fmt,
     }
 
     if (fmt != NJS_KEY_FORMAT_JWK) {
-        ret = njs_vm_value_to_bytes(vm, &raw_data, key_data);
+        ret = njs_webcrypto_buffer_source(vm, &raw_data, key_data, "keyData");
         if (njs_slow_path(ret != NJS_OK)) {
             goto fail;
         }
@@ -4801,18 +4825,21 @@ njs_ext_sign(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
     }
 
     if (verify) {
-        ret = njs_vm_value_to_bytes(vm, &sig, njs_arg(args, nargs, 3));
+        ret = njs_webcrypto_buffer_source(vm, &sig, njs_arg(args, nargs, 3),
+                                          "signature");
         if (njs_slow_path(ret != NJS_OK)) {
             goto fail;
         }
 
-        ret = njs_vm_value_to_bytes(vm, &data, njs_arg(args, nargs, 4));
+        ret = njs_webcrypto_buffer_source(vm, &data, njs_arg(args, nargs, 4),
+                                          "data");
         if (njs_slow_path(ret != NJS_OK)) {
             goto fail;
         }
 
     } else {
-        ret = njs_vm_value_to_bytes(vm, &data, njs_arg(args, nargs, 3));
+        ret = njs_webcrypto_buffer_source(vm, &data, njs_arg(args, nargs, 3),
+                                          "data");
         if (njs_slow_path(ret != NJS_OK)) {
             goto fail;
         }
@@ -5367,7 +5394,8 @@ njs_ext_unwrap_key(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
         goto fail;
     }
 
-    ret = njs_vm_value_to_bytes(vm, &data, njs_arg(args, nargs, 2));
+    ret = njs_webcrypto_buffer_source(vm, &data, njs_arg(args, nargs, 2),
+                                      "wrappedKey");
     if (njs_slow_path(ret != NJS_OK)) {
         goto fail;
     }

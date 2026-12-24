@@ -587,6 +587,13 @@ njs_value_is_data_view(const njs_value_t *value)
 
 
 njs_int_t
+njs_value_is_array_buffer(const njs_value_t *value)
+{
+    return njs_is_array_buffer(value);
+}
+
+
+njs_int_t
 njs_value_is_promise(const njs_value_t *value)
 {
     return njs_is_promise(value);

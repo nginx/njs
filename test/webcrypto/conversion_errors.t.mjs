@@ -145,5 +145,84 @@ let undefined_params_tsuite = {
     ],
 };
 
-run([conversion_errors_tsuite, undefined_params_tsuite])
+let buffer_source_tsuite = {
+    name: 'non-BufferSource binary parameter is rejected',
+    skip: () => !has_webcrypto(),
+    T: async (params) => {
+        let key = params.key ? await params.key() : null;
+        let bad_values = [null, '0123456789abcdef', 123, {}];
+
+        for (let i = 0; i < bad_values.length; i++) {
+            let bad = bad_values[i];
+            let threw = false;
+
+            try {
+                await params.call(key, bad);
+
+            } catch (e) {
+                if (!(e instanceof TypeError)) {
+                    throw Error(`expected TypeError for ${bad}, got `
+                                + `${e.name}: ${e.message}`);
+                }
+
+                threw = true;
+            }
+
+            if (!threw) {
+                throw Error(`non-BufferSource (${bad}) was accepted`);
+            }
+        }
+
+        return 'SUCCESS';
+    },
+    prepare_args: (args) => args,
+    tests: [
+        { key: () => raw_key('AES-GCM', ['encrypt']),
+          call: (k, b) => crypto.subtle.encrypt(
+              {name: 'AES-GCM', iv: b}, k, data) },
+        { key: () => raw_key('AES-GCM', ['encrypt']),
+          call: (k, b) => crypto.subtle.encrypt(
+              {name: 'AES-GCM', iv, additionalData: b}, k, data) },
+        { key: () => raw_key('AES-GCM', ['encrypt']),
+          call: (k, b) => crypto.subtle.encrypt(
+              {name: 'AES-GCM', iv}, k, b) },
+        { key: () => raw_key('AES-CBC', ['encrypt']),
+          call: (k, b) => crypto.subtle.encrypt(
+              {name: 'AES-CBC', iv: b}, k, data) },
+        { key: () => raw_key('AES-CTR', ['encrypt']),
+          call: (k, b) => crypto.subtle.encrypt(
+              {name: 'AES-CTR', counter: b, length: 64}, k, data) },
+        { key: () => raw_key('PBKDF2', ['deriveBits']),
+          call: (k, b) => crypto.subtle.deriveBits(
+              {name: 'PBKDF2', hash: 'SHA-256', salt: b, iterations: 1},
+              k, 128) },
+        { key: () => raw_key('HKDF', ['deriveBits']),
+          call: (k, b) => crypto.subtle.deriveBits(
+              {name: 'HKDF', hash: 'SHA-256', salt: b, info}, k, 128) },
+        { key: () => raw_key('HKDF', ['deriveBits']),
+          call: (k, b) => crypto.subtle.deriveBits(
+              {name: 'HKDF', hash: 'SHA-256', salt, info: b}, k, 128) },
+        { call: (_, b) => crypto.subtle.digest('SHA-256', b) },
+        { call: (_, b) => crypto.subtle.importKey(
+              'raw', b, 'AES-GCM', false, ['encrypt']) },
+        { key: () => crypto.subtle.importKey(
+              'raw', data, {name: 'HMAC', hash: 'SHA-256'},
+              false, ['sign', 'verify']),
+          call: (k, b) => crypto.subtle.sign('HMAC', k, b) },
+        { key: () => crypto.subtle.importKey(
+              'raw', data, {name: 'HMAC', hash: 'SHA-256'},
+              false, ['sign', 'verify']),
+          call: (k, b) => crypto.subtle.verify('HMAC', k, b, data) },
+        { key: () => crypto.subtle.importKey(
+              'raw', data, {name: 'HMAC', hash: 'SHA-256'},
+              false, ['sign', 'verify']),
+          call: (k, b) => crypto.subtle.verify('HMAC', k, data, b) },
+        { key: () => raw_key('AES-GCM', ['unwrapKey']),
+          call: (k, b) => crypto.subtle.unwrapKey(
+              'raw', b, k, {name: 'AES-GCM', iv}, 'AES-GCM', false,
+              ['encrypt']) },
+    ],
+};
+
+run([conversion_errors_tsuite, undefined_params_tsuite, buffer_source_tsuite])
 .then($DONE, $DONE);

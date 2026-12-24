@@ -545,6 +545,7 @@ declare class Buffer extends Uint8Array {
 
 type NjsStringOrBuffer = string | Buffer | DataView | TypedArray | ArrayBuffer;
 type NjsBuffer = Buffer | DataView | TypedArray;
+type NjsBufferSource = Buffer | DataView | TypedArray | ArrayBuffer;
 
 // Global objects
 
