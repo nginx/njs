@@ -4,19 +4,19 @@ interface  RsaOaepParams {
 
 interface  AesCtrParams {
     name: "AES-CTR";
-    counter: NjsStringOrBuffer;
+    counter: NjsBufferSource;
     length: number;
 }
 
 interface  AesCbcParams {
     name: "AES-CBC";
-    iv: NjsStringOrBuffer;
+    iv: NjsBufferSource;
 }
 
 interface  AesGcmParams {
     name: "AES-GCM";
-    iv: NjsStringOrBuffer;
-    additionalData?: NjsStringOrBuffer;
+    iv: NjsBufferSource;
+    additionalData?: NjsBufferSource;
     tagLength?: number;
 }
 
@@ -86,20 +86,20 @@ type JWK =
     | { kty: "OKP"; };
 
 type KeyData =
-    | NjsStringOrBuffer
+    | NjsBufferSource
     | JWK;
 
 interface   HkdfParams {
     name: "HKDF";
     hash: HashVariants;
-    salt: NjsStringOrBuffer;
-    info: NjsStringOrBuffer;
+    salt: NjsBufferSource;
+    info: NjsBufferSource;
 }
 
 interface   Pbkdf2Params {
     name: "PBKDF2";
     hash: HashVariants;
-    salt: NjsStringOrBuffer;
+    salt: NjsBufferSource;
     iterations: number;
 }
 
@@ -197,7 +197,7 @@ interface SubtleCrypto {
      */
     decrypt(algorithm: CipherAlgorithm,
             key: CryptoKey,
-            data: NjsStringOrBuffer): Promise<ArrayBuffer>;
+            data: NjsBufferSource): Promise<ArrayBuffer>;
 
     /**
      * Derives an array of bits from a base key.
@@ -234,7 +234,7 @@ interface SubtleCrypto {
      * @param algorithm String defining the hash function to use.
      */
     digest(algorithm: HashVariants,
-           data: NjsStringOrBuffer): Promise<ArrayBuffer>;
+           data: NjsBufferSource): Promise<ArrayBuffer>;
 
     /**
      * Encrypts data.
@@ -246,7 +246,7 @@ interface SubtleCrypto {
      */
     encrypt(algorithm: CipherAlgorithm,
             key: CryptoKey,
-            data: NjsStringOrBuffer): Promise<ArrayBuffer>;
+            data: NjsBufferSource): Promise<ArrayBuffer>;
 
     /**
      * Imports a key.
@@ -319,7 +319,7 @@ interface SubtleCrypto {
      */
     sign(algorithm: SignOrVerifyAlgorithm,
          key: CryptoKey,
-         data: NjsStringOrBuffer): Promise<ArrayBuffer>;
+         data: NjsBufferSource): Promise<ArrayBuffer>;
 
     /**
      * Verifies a digital signature.
@@ -332,8 +332,8 @@ interface SubtleCrypto {
      */
     verify(algorithm: SignOrVerifyAlgorithm,
            key: CryptoKey,
-           signature: NjsStringOrBuffer,
-           data: NjsStringOrBuffer): Promise<boolean>;
+           signature: NjsBufferSource,
+           data: NjsBufferSource): Promise<boolean>;
 
     wrapKey(format: "raw" | "pkcs8" | "spki" | "jwk",
             key: CryptoKey,
@@ -341,7 +341,7 @@ interface SubtleCrypto {
             wrapAlgorithm: CipherAlgorithm | "AES-KW"): Promise<ArrayBuffer>;
 
     unwrapKey(format: "raw" | "pkcs8" | "spki" | "jwk",
-              wrappedKey: NjsStringOrBuffer,
+              wrappedKey: NjsBufferSource,
               unwrappingKey: CryptoKey,
               unwrapAlgorithm: CipherAlgorithm | "AES-KW",
               unwrappedKeyAlgorithm: ImportAlgorithm,

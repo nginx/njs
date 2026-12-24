@@ -525,6 +525,7 @@ NJS_EXPORT njs_int_t njs_value_is_array(const njs_value_t *value);
 NJS_EXPORT njs_int_t njs_value_is_function(const njs_value_t *value);
 NJS_EXPORT njs_int_t njs_value_is_buffer(const njs_value_t *value);
 NJS_EXPORT njs_int_t njs_value_is_data_view(const njs_value_t *value);
+NJS_EXPORT njs_int_t njs_value_is_array_buffer(const njs_value_t *value);
 NJS_EXPORT njs_int_t njs_value_is_promise(const njs_value_t *value);
 NJS_EXPORT njs_promise_type_t njs_promise_state(const njs_value_t *value);
 NJS_EXPORT njs_value_t *njs_promise_result(const njs_value_t *value);
