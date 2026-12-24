@@ -359,9 +359,15 @@ $t->write_file('test.js', <<EOF);
         var hdr = r.args.in ? r.headersIn : r.headersOut;
 
         if (!r.args.in) {
-            r.headersOut.b = 'b';
-            r.headersOut.c = 'c';
-            r.headersOut.a = 'a';
+            if (r.args.dup) {
+                r.headersOut['Content-Type'] = 'text/plain';
+                r.headersOut['X-Probe'] = ['one', 'two'];
+
+            } else {
+                r.headersOut.b = 'b';
+                r.headersOut.c = 'c';
+                r.headersOut.a = 'a';
+            }
         }
 
         r.return(200, Object.keys(hdr).sort());
@@ -531,7 +537,7 @@ $t->write_file('test.js', <<EOF);
 
 EOF
 
-$t->try_run('no njs')->plan(61);
+$t->try_run('no njs')->plan(62);
 
 ###############################################################################
 
@@ -691,6 +697,9 @@ like(http(
 	'GET /hdr_sorted_keys HTTP/1.0' . CRLF
 	. 'Host: localhost' . CRLF . CRLF
 ), qr/a,b,c/, 'r.headersOut sorted keys');
+
+like(http_get('/hdr_sorted_keys?dup=1'), qr/^Content-Type,X-Probe$/m,
+	'r.headersOut duplicate keys');
 
 TODO: {
 local $TODO = 'not yet' unless has_version('0.7.6');

@@ -2271,9 +2271,13 @@ ngx_http_js_ext_keys_header(njs_vm_t *vm, njs_value_t *value, njs_value_t *keys,
     ngx_list_part_t  *part;
     ngx_table_elt_t  *header, *h;
 
+    rc = njs_vm_array_length(vm, keys, &length);
+    if (rc != NJS_OK) {
+        return NJS_ERROR;
+    }
+
     part = &headers->part;
     item = 0;
-    length = 0;
 
     while (part) {
         if (item >= part->nelts) {
