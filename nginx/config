@@ -175,6 +175,19 @@ then
     have=NJS_HAVE_NGX_HTTP_BALANCER_STATUS_CODE . auto/have
 fi
 
+if [ -f src/stream/ngx_stream.h ] \
+   && grep NGX_STREAM_SPECIAL_RESPONSE src/stream/ngx_stream.h >/dev/null 2>&1 \
+   && [ -f src/stream/ngx_stream_proxy_module.c ] \
+   && awk '/^ngx_stream_proxy_connect\(/{f=1} \
+           f && /rc >= NGX_STREAM_SPECIAL_RESPONSE/{found=1} \
+           f && /u->state->peer = u->peer\.name;/{f=0} \
+           END{exit !found}' src/stream/ngx_stream_proxy_module.c \
+      >/dev/null 2>&1
+then
+    echo " + nginx Stream balancer status code support is found"
+    have=NJS_HAVE_NGX_STREAM_BALANCER_STATUS_CODE . auto/have
+fi
+
 if [ -f src/http/ngx_http_upstream_round_robin.h ] \
    && grep NGX_HTTP_UPSTREAM_SID src/http/ngx_http_upstream_round_robin.h \
       >/dev/null 2>&1

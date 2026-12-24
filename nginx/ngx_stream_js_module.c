@@ -18,12 +18,50 @@ typedef struct ngx_stream_js_ctx_s  ngx_stream_js_ctx_t;
 typedef struct {
     NGX_JS_COMMON_LOC_CONF;
 
-    ngx_stream_complex_value_t  fetch_proxy_cv;
+    ngx_stream_complex_value_t      fetch_proxy_cv;
 
-    ngx_str_t                   access;
-    ngx_str_t                   preread;
-    ngx_str_t                   filter;
+    ngx_str_t                       access;
+    ngx_str_t                       preread;
+    ngx_str_t                         filter;
+
+    ngx_str_t                         balancer;
+    ngx_stream_upstream_init_pt       orig_init_upstream;
+    ngx_stream_upstream_init_peer_pt  orig_init_peer;
+    unsigned                          placeholder:1;
 } ngx_stream_js_srv_conf_t;
+
+
+typedef struct {
+    void                             *orig_data;
+    ngx_stream_session_t             *session;
+    ngx_stream_js_srv_conf_t         *conf;
+    ngx_stream_upstream_rr_peers_t   *primary_peers;
+    ngx_stream_upstream_rr_peers_t   *backup_peers;
+    uintptr_t                        *primary_tried;
+    uintptr_t                        *backup_tried;
+    ngx_uint_t                        primary_nbits;
+    ngx_uint_t                        backup_nbits;
+    ngx_uint_t                        initial_tries;
+    ngx_uint_t                        max_tries;
+
+    ngx_event_get_peer_pt             orig_get;
+    ngx_event_free_peer_pt            orig_free;
+    ngx_event_notify_peer_pt          orig_notify;
+#if (NGX_SSL || NGX_COMPAT)
+    ngx_event_set_peer_session_pt     orig_set_session;
+    ngx_event_save_peer_session_pt    orig_save_session;
+#endif
+
+    ngx_uint_t                        attempt;
+    ngx_uint_t                        total_tries;
+    ngx_uint_t                        last_state;
+    ngx_str_t                         last_peer;
+    ngx_addr_t                       *orig_local;
+    ngx_str_t                         orig_ssl_name;
+    unsigned                          orig_transparent:1;
+    unsigned                          custom_peer:1;
+    unsigned                          skip_session:1;
+} ngx_stream_js_balancer_peer_data_t;
 
 
 typedef struct {
@@ -132,6 +170,9 @@ static njs_int_t ngx_stream_js_ext_get_remote_address(njs_vm_t *vm,
     njs_object_prop_t *prop, uint32_t unused, njs_value_t *value,
     njs_value_t *setval, njs_value_t *retval);
 
+static njs_int_t ngx_stream_js_ext_get_balancer(njs_vm_t *vm,
+    njs_object_prop_t *prop, uint32_t unused, njs_value_t *value,
+    njs_value_t *setval, njs_value_t *retval);
 static njs_int_t ngx_stream_js_ext_done(njs_vm_t *vm, njs_value_t *args,
      njs_uint_t nargs, njs_index_t unused, njs_value_t *retval);
 
@@ -157,6 +198,8 @@ static njs_int_t ngx_stream_js_periodic_variables(njs_vm_t *vm,
 
 #if (NJS_HAVE_QUICKJS)
 
+static JSValue ngx_stream_qjs_ext_balancer(JSContext *cx,
+    JSValueConst this_val);
 static JSValue ngx_stream_qjs_ext_done(JSContext *cx, JSValueConst this_val,
     int argc, JSValueConst *argv, int magic);
 static JSValue ngx_stream_qjs_ext_log(JSContext *cx, JSValueConst this_val,
@@ -233,6 +276,24 @@ static char *ngx_stream_js_set(ngx_conf_t *cf, ngx_command_t *cmd,
     void *conf);
 static char *ngx_stream_js_var(ngx_conf_t *cf, ngx_command_t *cmd,
     void *conf);
+static char *ngx_stream_js_balancer(ngx_conf_t *cf, ngx_command_t *cmd,
+    void *conf);
+static ngx_int_t ngx_stream_js_balancer_init(ngx_conf_t *cf,
+    ngx_stream_upstream_srv_conf_t *us);
+static ngx_int_t ngx_stream_js_balancer_init_peer(ngx_stream_session_t *s,
+    ngx_stream_upstream_srv_conf_t *us);
+static ngx_int_t ngx_stream_js_balancer_get_peer(ngx_peer_connection_t *pc,
+    void *data);
+static void ngx_stream_js_balancer_free_peer(ngx_peer_connection_t *pc,
+    void *data, ngx_uint_t state);
+static void ngx_stream_js_balancer_notify_peer(ngx_peer_connection_t *pc,
+    void *data, ngx_uint_t type);
+#if (NGX_SSL || NGX_COMPAT)
+static ngx_int_t ngx_stream_js_balancer_set_session(ngx_peer_connection_t *pc,
+    void *data);
+static void ngx_stream_js_balancer_save_session(ngx_peer_connection_t *pc,
+    void *data);
+#endif
 static ngx_int_t ngx_stream_js_init_conf_vm(ngx_conf_t *cf,
     ngx_js_loc_conf_t *conf);
 static void *ngx_stream_js_create_main_conf(ngx_conf_t *cf);
@@ -352,6 +413,13 @@ static ngx_command_t  ngx_stream_js_commands[] = {
       ngx_conf_set_str_slot,
       NGX_STREAM_SRV_CONF_OFFSET,
       offsetof(ngx_stream_js_srv_conf_t, filter),
+      NULL },
+
+    { ngx_string("js_balancer"),
+      NGX_STREAM_UPS_CONF|NGX_CONF_TAKE1,
+      ngx_stream_js_balancer,
+      NGX_STREAM_SRV_CONF_OFFSET,
+      0,
       NULL },
 
     { ngx_string("js_fetch_buffer_size"),
@@ -550,6 +618,15 @@ static njs_external_t  ngx_stream_js_ext_session[] = {
         .u.method = {
             .native = ngx_stream_js_ext_done,
             .magic8 = NGX_OK,
+        }
+    },
+
+    {
+        .flags = NJS_EXTERN_PROPERTY,
+        .name.string = njs_str("balancer"),
+        .enumerable = 1,
+        .u.property = {
+            .handler = ngx_stream_js_ext_get_balancer,
         }
     },
 
@@ -858,6 +935,7 @@ static const JSCFunctionListEntry ngx_stream_qjs_ext_session[] = {
     JS_PROP_STRING_DEF("[Symbol.toStringTag]", "Stream Session",
                        JS_PROP_CONFIGURABLE),
     JS_CFUNC_MAGIC_DEF("allow", 1, ngx_stream_qjs_ext_done, NGX_OK),
+    JS_CGETSET_DEF("balancer", ngx_stream_qjs_ext_balancer, NULL),
     JS_CFUNC_MAGIC_DEF("decline", 1, ngx_stream_qjs_ext_done, -NGX_DECLINED),
     JS_CFUNC_MAGIC_DEF("deny", 1, ngx_stream_qjs_ext_done, -NGX_DONE),
     JS_CFUNC_MAGIC_DEF("done", 1, ngx_stream_qjs_ext_done, NGX_OK),
@@ -1517,6 +1595,26 @@ ngx_stream_js_ext_get_remote_address(njs_vm_t *vm,
 
 
 static njs_int_t
+ngx_stream_js_ext_get_balancer(njs_vm_t *vm, njs_object_prop_t *prop,
+    uint32_t unused, njs_value_t *value, njs_value_t *setval,
+    njs_value_t *retval)
+{
+    ngx_stream_js_ctx_t   *ctx;
+    ngx_stream_session_t  *s;
+
+    s = njs_vm_external(vm, ngx_stream_js_session_proto_id, value);
+    if (s == NULL) {
+        njs_value_undefined_set(retval);
+        return NJS_DECLINED;
+    }
+
+    ctx = ngx_stream_get_module_ctx(s, ngx_stream_js_module);
+
+    return ngx_js_balancer_make(vm, (ngx_js_ctx_t *) ctx, retval);
+}
+
+
+static njs_int_t
 ngx_stream_js_ext_done(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
     njs_index_t magic, njs_value_t *retval)
 {
@@ -1560,6 +1658,11 @@ ngx_stream_js_ext_done(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
         return NJS_ERROR;
     }
 
+    if (ctx->balancer != NULL) {
+        njs_vm_type_error(vm, "should not be called in balancer");
+        return NJS_ERROR;
+    }
+
     ngx_log_debug1(NGX_LOG_DEBUG_STREAM, s->connection->log, 0,
                    "stream js set status: %i", status);
 
@@ -1580,12 +1683,20 @@ ngx_stream_js_ext_on(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
     njs_str_t              name;
     njs_value_t           *callback;
     ngx_stream_js_ev_t    *event;
+    ngx_stream_js_ctx_t   *ctx;
     ngx_stream_session_t  *s;
 
     s = njs_vm_external(vm, ngx_stream_js_session_proto_id,
                         njs_argument(args, 0));
     if (s == NULL) {
         njs_vm_type_error(vm, "\"this\" is not an external");
+        return NJS_ERROR;
+    }
+
+    ctx = ngx_stream_get_module_ctx(s, ngx_stream_js_module);
+
+    if (ctx->balancer != NULL) {
+        njs_vm_type_error(vm, "cannot set event handler in balancer");
         return NJS_ERROR;
     }
 
@@ -1624,12 +1735,20 @@ ngx_stream_js_ext_off(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
 {
     njs_str_t              name;
     ngx_stream_js_ev_t    *event;
+    ngx_stream_js_ctx_t   *ctx;
     ngx_stream_session_t  *s;
 
     s = njs_vm_external(vm, ngx_stream_js_session_proto_id,
                         njs_argument(args, 0));
     if (s == NULL) {
         njs_vm_type_error(vm, "\"this\" is not an external");
+        return NJS_ERROR;
+    }
+
+    ctx = ngx_stream_get_module_ctx(s, ngx_stream_js_module);
+
+    if (ctx->balancer != NULL) {
+        njs_vm_type_error(vm, "cannot unset event handler in balancer");
         return NJS_ERROR;
     }
 
@@ -2096,6 +2215,10 @@ ngx_stream_js_ctx(ngx_stream_session_t *s)
 static njs_int_t
 ngx_js_stream_init(njs_vm_t *vm)
 {
+    if (ngx_js_balancer_register(vm) != NJS_OK) {
+        return NJS_ERROR;
+    }
+
     ngx_stream_js_session_proto_id = njs_vm_external_prototype(vm,
                                          ngx_stream_js_ext_session,
                                          njs_nitems(ngx_stream_js_ext_session));
@@ -2153,6 +2276,23 @@ ngx_engine_njs_clone(ngx_js_ctx_t *ctx, ngx_js_loc_conf_t *cf,
 #if (NJS_HAVE_QUICKJS)
 
 static JSValue
+ngx_stream_qjs_ext_balancer(JSContext *cx, JSValueConst this_val)
+{
+    ngx_stream_js_ctx_t   *ctx;
+    ngx_stream_session_t  *s;
+
+    s = ngx_stream_qjs_session(cx, this_val);
+    if (s == NULL) {
+        return JS_EXCEPTION;
+    }
+
+    ctx = ngx_stream_get_module_ctx(s, ngx_stream_js_module);
+
+    return ngx_qjs_balancer_make(cx, (ngx_js_ctx_t *) ctx);
+}
+
+
+static JSValue
 ngx_stream_qjs_ext_done(JSContext *cx, JSValueConst this_val, int argc,
     JSValueConst *argv, int magic)
 {
@@ -2186,6 +2326,12 @@ ngx_stream_qjs_ext_done(JSContext *cx, JSValueConst this_val, int argc,
 
     if (ctx->filter) {
         return JS_ThrowTypeError(cx, "should not be called while filtering");
+    }
+
+    if (ctx->balancer != NULL) {
+        return JS_ThrowTypeError(cx,
+                                 "cannot set session status in balancer, "
+                                 "use s.balancer.reject()");
     }
 
     ngx_log_debug1(NGX_LOG_DEBUG_STREAM, s->connection->log, 0,
@@ -2321,6 +2467,11 @@ ngx_stream_qjs_ext_on(JSContext *cx, JSValueConst this_val, int argc,
     s = ses->opaque.external;
     ctx = ngx_stream_get_module_ctx(s, ngx_stream_js_module);
 
+    if (ctx->balancer != NULL) {
+        return JS_ThrowTypeError(cx,
+                                 "cannot register event handler in balancer");
+    }
+
     e = ngx_stream_qjs_event(s, cx, argv[0]);
     if (e == NULL) {
         return JS_EXCEPTION;
@@ -2366,6 +2517,11 @@ ngx_stream_qjs_ext_off(JSContext *cx, JSValueConst this_val, int argc,
 
     s = ses->opaque.external;
     ctx = ngx_stream_get_module_ctx(s, ngx_stream_js_module);
+
+    if (ctx->balancer != NULL) {
+        return JS_ThrowTypeError(cx,
+                                 "cannot unregister event handler in balancer");
+    }
 
     e = ngx_stream_qjs_event(s, cx, argv[0]);
     if (e == NULL) {
@@ -2437,7 +2593,7 @@ ngx_stream_qjs_ext_send(JSContext *cx, JSValueConst this_val, int argc,
 
     ctx = ngx_stream_get_module_ctx(s, ngx_stream_js_module);
 
-    if (!ctx->filter) {
+    if (!ctx->filter || ctx->balancer != NULL) {
         return JS_ThrowTypeError(cx, "cannot send buffer in this handler");
     }
 
@@ -3212,6 +3368,10 @@ ngx_engine_qjs_clone(ngx_js_ctx_t *ctx, ngx_js_loc_conf_t *cf,
         }
     }
 
+    if (ngx_qjs_balancer_register(cx) != NGX_OK) {
+        goto failed;
+    }
+
     if (proto_id == ngx_stream_js_session_proto_id) {
         proto_id = NGX_QJS_CLASS_ID_STREAM_SESSION;
 
@@ -3973,6 +4133,812 @@ ngx_stream_js_fetch_proxy(ngx_conf_t *cf, ngx_command_t *cmd, void *conf)
 
     return ngx_js_fetch_proxy(cf, cmd, conf);
 }
+
+
+static char *
+ngx_stream_js_balancer(ngx_conf_t *cf, ngx_command_t *cmd, void *conf)
+{
+    ngx_stream_js_srv_conf_t  *jscf = conf;
+
+    ngx_url_t                        u;
+    ngx_str_t                       *value;
+    ngx_stream_upstream_server_t    *us;
+    ngx_stream_upstream_srv_conf_t  *uscf;
+
+    if (jscf->balancer.len != 0) {
+        return "is duplicate";
+    }
+
+    value = cf->args->elts;
+    jscf->balancer = value[1];
+
+    uscf = ngx_stream_conf_get_module_srv_conf(cf, ngx_stream_upstream_module);
+
+    if (uscf->servers == NULL) {
+        uscf->servers = ngx_array_create(cf->pool, 1,
+                                         sizeof(ngx_stream_upstream_server_t));
+        if (uscf->servers == NULL) {
+            return NGX_CONF_ERROR;
+        }
+    }
+
+    if (uscf->servers->nelts == 0) {
+        us = ngx_array_push(uscf->servers);
+        if (us == NULL) {
+            return NGX_CONF_ERROR;
+        }
+
+        ngx_memzero(us, sizeof(ngx_stream_upstream_server_t));
+        ngx_memzero(&u, sizeof(ngx_url_t));
+
+        ngx_str_set(&u.url, "0.0.0.1:80");
+
+        if (ngx_parse_url(cf->pool, &u) != NGX_OK) {
+            return NGX_CONF_ERROR;
+        }
+
+        us->name = u.url;
+        us->addrs = u.addrs;
+        us->naddrs = u.naddrs;
+        us->weight = 1;
+        us->max_fails = 1;
+        us->fail_timeout = 10;
+        us->down = 1;
+
+        jscf->placeholder = 1;
+    }
+
+    jscf->orig_init_upstream = uscf->peer.init_upstream
+                               ? uscf->peer.init_upstream
+                               : ngx_stream_upstream_init_round_robin;
+
+    uscf->peer.init_upstream = ngx_stream_js_balancer_init;
+
+    return NGX_CONF_OK;
+}
+
+
+static ngx_int_t
+ngx_stream_js_balancer_init(ngx_conf_t *cf, ngx_stream_upstream_srv_conf_t *us)
+{
+    ngx_stream_js_srv_conf_t      *jscf;
+    ngx_stream_upstream_server_t  *servers;
+
+    jscf = ngx_stream_conf_upstream_srv_conf(us, ngx_stream_js_module);
+
+    if (jscf->placeholder && us->servers->nelts > 1) {
+        servers = us->servers->elts;
+        ngx_memmove(servers, servers + 1,
+                    (us->servers->nelts - 1) * us->servers->size);
+        us->servers->nelts--;
+        jscf->placeholder = 0;
+    }
+
+    if (jscf->orig_init_upstream(cf, us) != NGX_OK) {
+        return NGX_ERROR;
+    }
+
+    jscf->orig_init_peer = us->peer.init;
+    us->peer.init = ngx_stream_js_balancer_init_peer;
+
+    return NGX_OK;
+}
+
+
+static ngx_int_t
+ngx_stream_js_balancer_init_peer(ngx_stream_session_t *s,
+    ngx_stream_upstream_srv_conf_t *us)
+{
+    ngx_pool_t                          *pool;
+    ngx_uint_t                           np, nb;
+    ngx_stream_upstream_t               *u;
+    ngx_stream_js_srv_conf_t            *jscf;
+    ngx_stream_upstream_rr_peers_t      *peers;
+    ngx_stream_upstream_rr_peer_data_t  *rrp;
+    ngx_stream_js_balancer_peer_data_t  *bp;
+
+    jscf = ngx_stream_conf_upstream_srv_conf(us, ngx_stream_js_module);
+
+    if (jscf->orig_init_peer(s, us) != NGX_OK) {
+        return NGX_ERROR;
+    }
+
+    pool = s->connection->pool;
+    u = s->upstream;
+    rrp = u->peer.data;
+    peers = us->peer.data;
+
+    if (rrp == NULL || rrp->peers != peers) {
+        ngx_log_error(NGX_LOG_ERR, s->connection->log, 0,
+                      "js_balancer is incompatible with upstream \"%V\" "
+                      "peer balancer", &us->host);
+        return NGX_ERROR;
+    }
+
+    bp = ngx_pcalloc(pool, sizeof(ngx_stream_js_balancer_peer_data_t));
+    if (bp == NULL) {
+        return NGX_ERROR;
+    }
+
+    ngx_stream_upstream_rr_peers_rlock(peers);
+
+    np = peers->number;
+    nb = peers->next ? peers->next->number : 0;
+    bp->primary_peers = peers;
+    bp->backup_peers = peers->next;
+    bp->primary_nbits = np;
+    bp->backup_nbits = nb;
+
+    ngx_stream_upstream_rr_peers_unlock(peers);
+
+    if (np > 0) {
+        bp->primary_tried = ngx_js_balancer_bitmap_alloc(pool, np);
+        if (bp->primary_tried == NULL) {
+            return NGX_ERROR;
+        }
+    }
+
+    if (nb > 0) {
+        bp->backup_tried = ngx_js_balancer_bitmap_alloc(pool, nb);
+        if (bp->backup_tried == NULL) {
+            return NGX_ERROR;
+        }
+    }
+
+    bp->session = s;
+    bp->conf = jscf;
+    bp->initial_tries = u->peer.tries;
+    bp->orig_data = u->peer.data;
+    bp->orig_get = u->peer.get;
+    bp->orig_free = u->peer.free;
+    bp->orig_notify = u->peer.notify;
+    bp->orig_local = u->peer.local;
+    bp->orig_transparent = u->peer.transparent;
+    bp->orig_ssl_name = u->ssl_name;
+
+    u->peer.data = bp;
+    u->peer.get = ngx_stream_js_balancer_get_peer;
+    u->peer.free = ngx_stream_js_balancer_free_peer;
+
+    if (u->peer.notify) {
+        u->peer.notify = ngx_stream_js_balancer_notify_peer;
+    }
+
+#if (NGX_SSL || NGX_COMPAT)
+    bp->orig_set_session = u->peer.set_session;
+    bp->orig_save_session = u->peer.save_session;
+    u->peer.set_session = ngx_stream_js_balancer_set_session;
+    u->peer.save_session = ngx_stream_js_balancer_save_session;
+#endif
+
+    return NGX_OK;
+}
+
+
+static ngx_int_t
+ngx_stream_js_balancer_copy_str(ngx_pool_t *pool, ngx_uint_t shared,
+    ngx_str_t *dst, ngx_str_t *src)
+{
+    if (src->len == 0) {
+        ngx_str_null(dst);
+        return NGX_OK;
+    }
+
+    if (!shared) {
+        *dst = *src;
+        return NGX_OK;
+    }
+
+    dst->data = ngx_pnalloc(pool, src->len);
+    if (dst->data == NULL) {
+        return NGX_ERROR;
+    }
+
+    ngx_memcpy(dst->data, src->data, src->len);
+    dst->len = src->len;
+
+    return NGX_OK;
+}
+
+
+static ngx_int_t
+ngx_stream_js_balancer_fill_group(ngx_js_balancer_t *bal,
+    ngx_stream_upstream_rr_peers_t *peers, uintptr_t *tried_map,
+    ngx_uint_t tried_nbits, ngx_uint_t max_peers, ngx_uint_t backup,
+    ngx_uint_t *idx)
+{
+    time_t                          now;
+    ngx_uint_t                      i, shared, tried, unavail;
+    ngx_js_balancer_peer_t         *entry;
+    ngx_stream_upstream_rr_peer_t  *peer;
+
+    now = ngx_time();
+
+#if (NGX_STREAM_UPSTREAM_ZONE)
+    shared = (peers->shpool != NULL);
+#else
+    shared = 0;
+#endif
+
+    for (peer = peers->peer, i = 0;
+         peer != NULL && i < max_peers;
+         peer = peer->next, i++)
+    {
+        ngx_stream_upstream_rr_peer_lock(peers, peer);
+
+        entry = &bal->peers[*idx];
+        entry->peer = peer;
+        entry->index = *idx;
+        entry->group = backup;
+        entry->group_index = i;
+        entry->backup = backup ? 1 : 0;
+        entry->weight = peer->weight;
+        entry->effective_weight = peer->effective_weight;
+        entry->conns = peer->conns;
+        entry->max_conns = peer->max_conns;
+        entry->fails = peer->fails;
+        entry->down = (peer->down != 0);
+
+        tried = (i < tried_nbits) ? ngx_js_balancer_bitmap_get(tried_map, i)
+                                  : 0;
+        entry->tried = tried ? 1 : 0;
+
+        unavail = peer->down
+                  || (peer->max_fails
+                      && peer->fails >= peer->max_fails
+                      && now - peer->checked <= peer->fail_timeout)
+                  || (peer->max_conns && peer->conns >= peer->max_conns);
+
+        entry->available = (!tried && !unavail) ? 1 : 0;
+
+        if (ngx_stream_js_balancer_copy_str(bal->pool, shared, &entry->name,
+                                            &peer->name)
+            != NGX_OK
+            || ngx_stream_js_balancer_copy_str(bal->pool, shared,
+                                               &entry->server, &peer->server)
+               != NGX_OK)
+        {
+            ngx_stream_upstream_rr_peer_unlock(peers, peer);
+            return NGX_ERROR;
+        }
+
+        ngx_stream_upstream_rr_peer_unlock(peers, peer);
+
+        (*idx)++;
+    }
+
+    return NGX_OK;
+}
+
+
+static ngx_int_t
+ngx_stream_js_balancer_snapshot_peers(ngx_js_balancer_t *bal)
+{
+    ngx_int_t                            rc;
+    ngx_uint_t                           np, nb, total, idx;
+    ngx_stream_upstream_rr_peers_t      *primary, *backup;
+    ngx_stream_js_balancer_peer_data_t  *bp;
+
+    bp = bal->data;
+
+    if (bp->conf->placeholder) {
+        bal->peers = NULL;
+        bal->npeers = 0;
+        return NGX_OK;
+    }
+
+    primary = bp->primary_peers;
+
+    ngx_stream_upstream_rr_peers_rlock(primary);
+
+    backup = primary->next;
+    bp->backup_peers = backup;
+
+    np = primary->number;
+    nb = backup ? backup->number : 0;
+    total = np + nb;
+
+    if (total == 0) {
+        ngx_stream_upstream_rr_peers_unlock(primary);
+        bal->peers = NULL;
+        bal->npeers = 0;
+        return NGX_OK;
+    }
+
+    bal->peers = ngx_pcalloc(bal->pool, total * sizeof(ngx_js_balancer_peer_t));
+    if (bal->peers == NULL) {
+        ngx_stream_upstream_rr_peers_unlock(primary);
+        return NGX_ERROR;
+    }
+
+    if (np > 0) {
+        bal->primary_excl = ngx_js_balancer_bitmap_alloc(bal->pool, np);
+        if (bal->primary_excl == NULL) {
+            ngx_stream_upstream_rr_peers_unlock(primary);
+            return NGX_ERROR;
+        }
+    }
+
+    if (nb > 0) {
+        bal->backup_excl = ngx_js_balancer_bitmap_alloc(bal->pool, nb);
+        if (bal->backup_excl == NULL) {
+            ngx_stream_upstream_rr_peers_unlock(primary);
+            return NGX_ERROR;
+        }
+    }
+
+    idx = 0;
+
+    rc = ngx_stream_js_balancer_fill_group(bal, primary, bp->primary_tried,
+                                           bp->primary_nbits, np, 0, &idx);
+    ngx_stream_upstream_rr_peers_unlock(primary);
+
+    if (rc != NGX_OK) {
+        return NGX_ERROR;
+    }
+
+    if (backup != NULL && nb > 0) {
+        ngx_stream_upstream_rr_peers_rlock(backup);
+
+        rc = ngx_stream_js_balancer_fill_group(bal, backup, bp->backup_tried,
+                                               bp->backup_nbits,
+                                               ngx_min(nb, backup->number), 1,
+                                               &idx);
+
+        ngx_stream_upstream_rr_peers_unlock(backup);
+
+        if (rc != NGX_OK) {
+            return NGX_ERROR;
+        }
+    }
+
+    bal->npeers = idx;
+
+    return NGX_OK;
+}
+
+
+static ngx_uint_t
+ngx_stream_js_balancer_all_masked(uintptr_t *map, ngx_uint_t nbits)
+{
+    ngx_uint_t  i;
+
+    for (i = 0; i < nbits; i++) {
+        if (!ngx_js_balancer_bitmap_get(map, i)) {
+            return 0;
+        }
+    }
+
+    return 1;
+}
+
+
+static ngx_int_t
+ngx_stream_js_balancer_find_peer_index(ngx_stream_upstream_rr_peers_t *peers,
+    ngx_stream_upstream_rr_peer_t *target, ngx_uint_t *idx)
+{
+    ngx_uint_t                      i;
+    ngx_stream_upstream_rr_peer_t  *peer;
+
+    ngx_stream_upstream_rr_peers_rlock(peers);
+
+    for (peer = peers->peer, i = 0; peer != NULL; peer = peer->next, i++) {
+        if (peer == target) {
+            *idx = i;
+            ngx_stream_upstream_rr_peers_unlock(peers);
+            return NGX_OK;
+        }
+    }
+
+    ngx_stream_upstream_rr_peers_unlock(peers);
+
+    return NGX_DECLINED;
+}
+
+
+static void
+ngx_stream_js_balancer_save_last_peer(ngx_stream_js_balancer_peer_data_t *bp,
+    ngx_stream_upstream_rr_peers_t *peers, ngx_str_t *name)
+{
+    ngx_uint_t  shared;
+
+#if (NGX_STREAM_UPSTREAM_ZONE)
+    shared = (peers != NULL && peers->shpool != NULL);
+#else
+    shared = 0;
+#endif
+
+    if (ngx_stream_js_balancer_copy_str(bp->session->connection->pool, shared,
+                                        &bp->last_peer, name)
+        != NGX_OK)
+    {
+        ngx_str_null(&bp->last_peer);
+    }
+}
+
+
+static void
+ngx_stream_js_balancer_release_peer(ngx_peer_connection_t *pc,
+    ngx_stream_js_balancer_peer_data_t *bp, ngx_uint_t use_orig)
+{
+    ngx_uint_t                           tries;
+    ngx_stream_upstream_rr_peer_data_t  *rrp;
+
+    rrp = bp->orig_data;
+    tries = pc->tries;
+
+    if (use_orig) {
+        bp->orig_free(pc, bp->orig_data, 0);
+
+    } else {
+        ngx_stream_upstream_free_round_robin_peer(pc, rrp, 0);
+    }
+
+    pc->tries = tries;
+    pc->sockaddr = NULL;
+    pc->socklen = 0;
+    rrp->current = NULL;
+}
+
+
+static ngx_int_t
+ngx_stream_js_balancer_get_peer(ngx_peer_connection_t *pc, void *data)
+{
+    ngx_stream_js_balancer_peer_data_t  *bp = data;
+
+    ngx_int_t                            rc;
+    njs_int_t                            pending;
+    uintptr_t                           *scratch, *saved_tried;
+    ngx_pool_t                          *pool;
+    ngx_uint_t                           i, idx, nbits;
+    ngx_js_balancer_t                    bal;
+    ngx_stream_js_ctx_t                 *ctx;
+    ngx_stream_session_t                *s;
+    ngx_js_balancer_peer_t              *sel;
+    ngx_stream_upstream_rr_peers_t      *target, *saved_peers;
+    ngx_stream_upstream_rr_peer_data_t  *rrp;
+
+    s = bp->session;
+    pool = s->connection->pool;
+    rrp = bp->orig_data;
+
+    rc = ngx_stream_js_init_vm(s, ngx_stream_js_session_proto_id);
+    if (rc == NGX_ERROR || rc == NGX_DECLINED) {
+        if (rc == NGX_DECLINED) {
+            ngx_log_error(NGX_LOG_ERR, pc->log, 0,
+                          "no \"js_import\" defined for \"js_balancer\" \"%V\"",
+                          &bp->conf->balancer);
+        }
+
+        return NGX_ERROR;
+    }
+
+    ctx = ngx_stream_get_module_ctx(s, ngx_stream_js_module);
+
+    if (bp->attempt == 0 && pc->tries < bp->initial_tries) {
+        bp->max_tries = pc->tries;
+    }
+
+    bp->attempt++;
+    bp->total_tries++;
+    bp->custom_peer = 0;
+    bp->skip_session = 0;
+
+    ngx_js_balancer_init(&bal, pool, pc->log, bp);
+
+    bal.attempt = bp->attempt;
+    bal.tries = pc->tries;
+    bal.max_tries = bp->max_tries;
+    bal.total_tries = bp->total_tries;
+    bal.last_state = bp->last_state;
+    bal.last_peer = bp->last_peer;
+#if (NJS_HAVE_NGX_STREAM_BALANCER_STATUS_CODE)
+    bal.custom_reject_status = 1;
+#endif
+    bal.snapshot_peers = ngx_stream_js_balancer_snapshot_peers;
+
+    ctx->balancer = &bal;
+    pending = ngx_js_ctx_pending(ctx);
+
+    ngx_log_debug2(NGX_LOG_DEBUG_STREAM, pc->log, 0,
+                   "stream js balancer call \"%V\", try: %ui",
+                   &bp->conf->balancer, pc->tries);
+
+    rc = ctx->engine->call((ngx_js_ctx_t *) ctx, &bp->conf->balancer,
+                           &ctx->args[0], 1);
+
+    ctx->balancer = NULL;
+
+    if (ngx_js_balancer_call_finish((ngx_js_ctx_t *) ctx, &bal,
+                                    &bp->conf->balancer, pc->log, rc, pending)
+        != NGX_OK)
+    {
+        return NGX_ERROR;
+    }
+
+    if (bal.has_local) {
+        pc->local = bal.local;
+        pc->transparent = 0;
+
+    } else {
+        pc->local = bp->orig_local;
+        pc->transparent = bp->orig_transparent;
+    }
+
+    s->upstream->ssl_name = bal.has_host ? bal.host : bp->orig_ssl_name;
+
+    if (bal.action == NGX_JS_BALANCER_REJECT) {
+        pc->name = bp->primary_peers->name;
+        return bal.reject_status;
+    }
+
+    if (bal.has_more_tries && pc->tries > 0) {
+        pc->tries += bal.more_tries;
+    }
+
+    if (bal.action == NGX_JS_BALANCER_CUSTOM_ADDR) {
+        bp->custom_peer = 1;
+        rrp->current = NULL;
+
+        pc->sockaddr = bal.sockaddr;
+        pc->socklen = bal.socklen;
+        pc->name = bal.addr_text;
+        pc->cached = 0;
+        pc->connection = NULL;
+
+        if (pc->tries == 0) {
+            pc->tries = 1 + (bal.has_more_tries ? bal.more_tries : 0);
+        }
+
+        bp->last_peer = *pc->name;
+
+        return NGX_OK;
+    }
+
+#if (NGX_STREAM_UPSTREAM_ZONE && NJS_HAVE_NGX_UPSTREAM_ZONE_CONFIG)
+    ngx_stream_upstream_rr_peers_rlock(bp->primary_peers);
+
+    if (bp->primary_peers->config
+        && rrp->config != *bp->primary_peers->config)
+    {
+        ngx_stream_upstream_rr_peers_unlock(bp->primary_peers);
+        pc->name = bp->primary_peers->name;
+        return NGX_BUSY;
+    }
+
+    ngx_stream_upstream_rr_peers_unlock(bp->primary_peers);
+#endif
+
+    if (bal.action == NGX_JS_BALANCER_SELECT_PEER) {
+        sel = &bal.peers[bal.selected_index];
+        target = sel->backup ? bp->backup_peers : bp->primary_peers;
+        nbits = sel->backup ? bp->backup_nbits : bp->primary_nbits;
+
+        if (target == NULL || sel->group_index >= nbits) {
+            pc->name = bp->primary_peers->name;
+            return NGX_BUSY;
+        }
+
+        scratch = ngx_js_balancer_bitmap_alloc(pool,
+                                               ngx_max(bp->primary_nbits,
+                                                       bp->backup_nbits));
+        if (scratch == NULL) {
+            return NGX_ERROR;
+        }
+
+        for (i = 0; i < nbits; i++) {
+            if (i != sel->group_index) {
+                ngx_js_balancer_bitmap_set(scratch, i);
+            }
+        }
+
+        saved_peers = rrp->peers;
+        saved_tried = rrp->tried;
+
+        rrp->peers = target;
+        rrp->tried = scratch;
+
+        rc = ngx_stream_upstream_get_round_robin_peer(pc, rrp);
+
+        rrp->tried = saved_tried;
+
+        if (rc != NGX_OK) {
+            rrp->peers = saved_peers;
+            return rc;
+        }
+
+        if (rrp->current != sel->peer) {
+            ngx_stream_js_balancer_release_peer(pc, bp, 0);
+            rrp->peers = saved_peers;
+            pc->name = target->name;
+            return NGX_BUSY;
+        }
+
+        ngx_js_balancer_bitmap_set(sel->backup ? bp->backup_tried
+                                               : bp->primary_tried,
+                                   sel->group_index);
+
+        if (bal.override_port != 0) {
+            if (ngx_js_balancer_apply_port(pool, pc, bal.override_port)
+                != NGX_OK)
+            {
+                ngx_stream_js_balancer_release_peer(pc, bp, 0);
+                rrp->peers = saved_peers;
+                return NGX_ERROR;
+            }
+        }
+
+        bp->skip_session = (bal.override_port != 0 || bal.has_host);
+
+        if (pc->tries == 0) {
+            pc->tries = 1 + (bal.has_more_tries ? bal.more_tries : 0);
+        }
+
+        ngx_stream_js_balancer_save_last_peer(bp,
+                                              bal.override_port ? NULL : target,
+                                              pc->name);
+
+        return NGX_OK;
+    }
+
+    /* NGX_JS_BALANCER_DELEGATE */
+
+    if (bp->conf->placeholder) {
+        pc->name = bp->primary_peers->name;
+        return NGX_BUSY;
+    }
+
+    rrp->peers = bp->primary_peers;
+    nbits = bp->primary_nbits;
+
+    ngx_js_balancer_bitmap_copy_or(rrp->tried, bp->primary_tried,
+                                   bal.primary_excl, nbits);
+
+    if (!ngx_stream_js_balancer_all_masked(rrp->tried, nbits)) {
+        rc = bp->orig_get(pc, bp->orig_data);
+        if (rc != NGX_OK) {
+            return rc;
+        }
+
+        if (rrp->peers == bp->primary_peers) {
+            if (ngx_stream_js_balancer_find_peer_index(bp->primary_peers,
+                                                       rrp->current, &idx)
+                == NGX_OK
+                && idx < bp->primary_nbits)
+            {
+                ngx_js_balancer_bitmap_set(bp->primary_tried, idx);
+            }
+
+            ngx_stream_js_balancer_save_last_peer(bp, bp->primary_peers,
+                                                  pc->name);
+            return NGX_OK;
+        }
+
+        /* orig_get fell through to backup_peers and reset rrp->tried */
+
+        if (bp->backup_peers != NULL
+            && ngx_stream_js_balancer_find_peer_index(bp->backup_peers,
+                                                      rrp->current, &idx)
+               == NGX_OK
+            && idx < bp->backup_nbits)
+        {
+            if (!ngx_js_balancer_bitmap_get(bp->backup_tried, idx)
+                && !ngx_js_balancer_bitmap_get(bal.backup_excl, idx))
+            {
+                ngx_js_balancer_bitmap_set(bp->backup_tried, idx);
+                ngx_stream_js_balancer_save_last_peer(bp, bp->backup_peers,
+                                                      pc->name);
+                return NGX_OK;
+            }
+        }
+
+        ngx_stream_js_balancer_release_peer(pc, bp, 1);
+    }
+
+    if (bp->backup_peers == NULL || bp->backup_nbits == 0) {
+        pc->name = bp->primary_peers->name;
+        return NGX_BUSY;
+    }
+
+    rrp->peers = bp->backup_peers;
+    nbits = bp->backup_nbits;
+
+    ngx_js_balancer_bitmap_copy_or(rrp->tried, bp->backup_tried,
+                                   bal.backup_excl, nbits);
+
+    if (ngx_stream_js_balancer_all_masked(rrp->tried, nbits)) {
+        pc->name = bp->backup_peers->name;
+        return NGX_BUSY;
+    }
+
+    rc = ngx_stream_upstream_get_round_robin_peer(pc, rrp);
+    if (rc == NGX_OK) {
+        if (ngx_stream_js_balancer_find_peer_index(bp->backup_peers,
+                                                   rrp->current, &idx)
+            == NGX_OK
+            && idx < bp->backup_nbits)
+        {
+            ngx_js_balancer_bitmap_set(bp->backup_tried, idx);
+        }
+
+        ngx_stream_js_balancer_save_last_peer(bp, bp->backup_peers, pc->name);
+    }
+
+    return rc;
+}
+
+
+static void
+ngx_stream_js_balancer_free_peer(ngx_peer_connection_t *pc, void *data,
+    ngx_uint_t state)
+{
+    ngx_stream_js_balancer_peer_data_t  *bp = data;
+
+    ngx_uint_t  tries;
+
+    if (state != 0) {
+        bp->last_state = state;
+    }
+
+    if (bp->custom_peer) {
+        if (pc->tries) {
+            pc->tries--;
+        }
+
+        bp->custom_peer = 0;
+        return;
+    }
+
+    tries = pc->tries;
+
+    bp->orig_free(pc, bp->orig_data, state);
+
+    if (tries > 1 && pc->tries == 0) {
+        pc->tries = tries - 1;
+    }
+}
+
+
+static void
+ngx_stream_js_balancer_notify_peer(ngx_peer_connection_t *pc, void *data,
+    ngx_uint_t type)
+{
+    ngx_stream_js_balancer_peer_data_t  *bp = data;
+
+    if (!bp->custom_peer && bp->orig_notify != NULL) {
+        bp->orig_notify(pc, bp->orig_data, type);
+    }
+}
+
+
+#if (NGX_SSL || NGX_COMPAT)
+
+static ngx_int_t
+ngx_stream_js_balancer_set_session(ngx_peer_connection_t *pc, void *data)
+{
+    ngx_stream_js_balancer_peer_data_t  *bp = data;
+
+    if (bp->custom_peer || bp->skip_session || bp->orig_set_session == NULL) {
+        return NGX_OK;
+    }
+
+    return bp->orig_set_session(pc, bp->orig_data);
+}
+
+
+static void
+ngx_stream_js_balancer_save_session(ngx_peer_connection_t *pc, void *data)
+{
+    ngx_stream_js_balancer_peer_data_t  *bp = data;
+
+    if (bp->custom_peer || bp->skip_session || bp->orig_save_session == NULL) {
+        return;
+    }
+
+    bp->orig_save_session(pc, bp->orig_data);
+}
+
+#endif
 
 
 static ngx_int_t
