@@ -387,6 +387,93 @@ interface NgxSharedDict<V extends string | number = string | number> {
     size(): number;
 }
 
+/**
+ * Snapshot of a configured upstream round-robin peer during `js_balancer`
+ * execution.
+ */
+interface NgxBalancerPeer {
+    readonly index: number;
+    readonly name: string;
+    readonly server: string;
+    /**
+     * Sticky session ID in HTTP upstreams; empty string in Stream or when
+     * sticky session IDs are unavailable.
+     */
+    readonly sid: string;
+    readonly backup: boolean;
+    readonly weight: number;
+    readonly effectiveWeight: number;
+    readonly conns: number;
+    readonly maxConns: number;
+    readonly fails: number;
+    readonly down: boolean;
+    readonly available: boolean;
+    readonly tried: boolean;
+    skip(): void;
+}
+
+interface NgxBalancerLastFailure {
+    readonly state: "failed" | "next";
+    /**
+     * Previous upstream status code in HTTP; `0` in Stream.
+     */
+    readonly status: number;
+    readonly peer: string;
+}
+
+interface NgxBalancerSelectOptions {
+    port?: number;
+    /**
+     * Per-attempt upstream TLS SNI override (`ssl_name`), ignored when
+     * `proxy_ssl_name` is explicitly configured.
+     */
+    host?: string;
+}
+
+interface NgxBalancerAddrOptions {
+    /**
+     * Per-attempt upstream TLS SNI override (`ssl_name`), ignored when
+     * `proxy_ssl_name` is explicitly configured.
+     */
+    host?: string;
+}
+
+/**
+ * Attempt-scoped upstream load balancer control object (`js_balancer`).
+ */
+interface NgxBalancer {
+    readonly attempt: number;
+    readonly tries: number;
+    readonly lastFailure: NgxBalancerLastFailure | null;
+    readonly peers: NgxBalancerPeer[];
+    exclude(predicate: (peer: NgxBalancerPeer) => boolean): void;
+    select(peer: NgxBalancerPeer, options?: NgxBalancerSelectOptions): void;
+    setAddr(addr: string, options?: NgxBalancerAddrOptions): void;
+    /**
+     * Adds retry attempts for the current request/session, clamped to
+     * `proxy_next_upstream_tries` (or a defensive upper bound in Stream when
+     * `proxy_next_upstream_tries` is at least the upstream server count).
+     */
+    setMoreTries(count: number): void;
+    /**
+     * Overrides the outbound local source address for the current attempt;
+     * pass `""` to clear any configured `proxy_bind`.
+     */
+    bind(localAddr: string): void;
+    reject(status?: number): void;
+}
+
+/**
+ * HTTP-specific attempt-scoped upstream load balancer control object.
+ */
+interface NgxHTTPBalancer extends NgxBalancer {
+    /**
+     * Rebuilds the upstream HTTP request buffers (usable on attempt 1 or
+     * retries after updating nginx variables).
+     */
+    recreateRequest(): void;
+}
+
 interface NgxGlobalShared {
     /**
      * Shared dictionaries.

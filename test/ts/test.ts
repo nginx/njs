@@ -114,6 +114,27 @@ async function http_module(r: NginxHTTPRequest) {
     r.sendBuffer(Buffer.from("xxx"), {last:true});
     r.sendBuffer("xxx", {flush: true});
     r.done();
+
+    // js_balancer
+    if (r.balancer) {
+        let attempt: number = r.balancer.attempt;
+        let tries: number = r.balancer.tries;
+        let fail = r.balancer.lastFailure;
+        if (fail) {
+            s = fail.peer + fail.state + fail.status;
+        }
+        r.balancer.exclude(p => p.backup || p.down || !p.available);
+        if (r.balancer.peers.length > 0) {
+            let p = r.balancer.peers[0];
+            p.skip();
+            r.balancer.select(p, {port: 8080, host: "backend.local"});
+        }
+        r.balancer.setAddr("127.0.0.1:8080", {host: "backend.local"});
+        r.balancer.setMoreTries(2);
+        r.balancer.bind("127.0.0.1");
+        r.balancer.recreateRequest();
+        r.balancer.reject(503);
+    }
 }
 
 async function fs_module() {
