@@ -309,6 +309,12 @@ interface NginxHTTPRequest {
      */
     readonly args: NginxHTTPArgs;
     /**
+     * Upstream load balancer object.
+     *
+     * Present only during `js_balancer` execution.
+     */
+    readonly balancer?: NgxHTTPBalancer;
+    /**
      * After calling this function, next data chunks will be passed to
      * the client without calling js_body_filter.
      *

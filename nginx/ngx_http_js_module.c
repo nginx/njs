@@ -16,6 +16,47 @@
 
 
 typedef struct {
+    ngx_str_t                        fname;
+    ngx_http_upstream_init_pt        orig_init_upstream;
+    ngx_http_upstream_init_peer_pt   orig_init_peer;
+    unsigned                         placeholder:1;
+} ngx_http_js_srv_conf_t;
+
+
+typedef struct {
+    void                            *orig_data;
+    ngx_http_request_t              *request;
+    ngx_http_js_srv_conf_t          *conf;
+    ngx_http_upstream_rr_peers_t    *primary_peers;
+    ngx_http_upstream_rr_peers_t    *backup_peers;
+    uintptr_t                       *primary_tried;
+    uintptr_t                       *backup_tried;
+    ngx_uint_t                       primary_nbits;
+    ngx_uint_t                       backup_nbits;
+
+    ngx_event_get_peer_pt            orig_get;
+    ngx_event_free_peer_pt           orig_free;
+    ngx_event_notify_peer_pt         orig_notify;
+#if (NGX_SSL || NGX_COMPAT)
+    ngx_event_set_peer_session_pt    orig_set_session;
+    ngx_event_save_peer_session_pt   orig_save_session;
+#endif
+
+    ngx_uint_t                       attempt;
+    ngx_uint_t                       total_tries;
+    ngx_uint_t                       last_state;
+    ngx_str_t                        last_peer;
+    ngx_addr_t                      *orig_local;
+#if (NGX_HTTP_SSL || NGX_COMPAT)
+    ngx_str_t                        orig_ssl_name;
+#endif
+    unsigned                         orig_transparent:1;
+    unsigned                         custom_peer:1;
+    unsigned                         skip_session:1;
+} ngx_http_js_balancer_peer_data_t;
+
+
+typedef struct {
     NGX_JS_COMMON_LOC_CONF;
 
     ngx_http_complex_value_t  fetch_proxy_cv;
@@ -353,6 +394,9 @@ static njs_int_t ngx_http_js_ext_get_remote_address(njs_vm_t *vm,
 static njs_int_t ngx_http_js_ext_get_args(njs_vm_t *vm,
     njs_object_prop_t *prop, uint32_t unused, njs_value_t *value,
     njs_value_t *setval, njs_value_t *retval);
+static njs_int_t ngx_http_js_ext_get_balancer(njs_vm_t *vm,
+    njs_object_prop_t *prop, uint32_t unused, njs_value_t *value,
+    njs_value_t *setval, njs_value_t *retval);
 static njs_int_t ngx_http_js_ext_get_request_body(njs_vm_t *vm,
     njs_object_prop_t *prop, uint32_t unused, njs_value_t *value,
     njs_value_t *setval, njs_value_t *retval);
@@ -429,6 +473,7 @@ static njs_int_t ngx_http_js_server(njs_vm_t *vm, ngx_http_request_t *r,
 
 #if (NJS_HAVE_QUICKJS)
 static JSValue ngx_http_qjs_ext_args(JSContext *cx, JSValueConst this_val);
+static JSValue ngx_http_qjs_ext_balancer(JSContext *cx, JSValueConst this_val);
 static JSValue ngx_http_qjs_ext_done(JSContext *cx, JSValueConst this_val,
     int argc, JSValueConst *argv);
 static JSValue ngx_http_qjs_ext_finish(JSContext *cx, JSValueConst this_val,
@@ -548,9 +593,28 @@ static char *ngx_http_js_fetch_proxy(ngx_conf_t *cf, ngx_command_t *cmd,
     void *conf);
 static char *ngx_http_js_body_filter_set(ngx_conf_t *cf, ngx_command_t *cmd,
     void *conf);
+static char *ngx_http_js_balancer(ngx_conf_t *cf, ngx_command_t *cmd,
+    void *conf);
+static ngx_int_t ngx_http_js_balancer_init(ngx_conf_t *cf,
+    ngx_http_upstream_srv_conf_t *us);
+static ngx_int_t ngx_http_js_balancer_init_peer(ngx_http_request_t *r,
+    ngx_http_upstream_srv_conf_t *us);
+static ngx_int_t ngx_http_js_balancer_get_peer(ngx_peer_connection_t *pc,
+    void *data);
+static void ngx_http_js_balancer_free_peer(ngx_peer_connection_t *pc,
+    void *data, ngx_uint_t state);
+static void ngx_http_js_balancer_notify_peer(ngx_peer_connection_t *pc,
+    void *data, ngx_uint_t type);
+#if (NGX_SSL || NGX_COMPAT)
+static ngx_int_t ngx_http_js_balancer_set_session(ngx_peer_connection_t *pc,
+    void *data);
+static void ngx_http_js_balancer_save_session(ngx_peer_connection_t *pc,
+    void *data);
+#endif
 static ngx_int_t ngx_http_js_init_conf_vm(ngx_conf_t *cf,
     ngx_js_loc_conf_t *conf);
 static void *ngx_http_js_create_main_conf(ngx_conf_t *cf);
+static void *ngx_http_js_create_srv_conf(ngx_conf_t *cf);
 static void *ngx_http_js_create_loc_conf(ngx_conf_t *cf);
 static char *ngx_http_js_merge_loc_conf(ngx_conf_t *cf, void *parent,
     void *child);
@@ -672,6 +736,13 @@ static ngx_command_t  ngx_http_js_commands[] = {
       NGX_HTTP_LOC_CONF|NGX_HTTP_LIF_CONF|NGX_HTTP_LMT_CONF|NGX_CONF_TAKE12,
       ngx_http_js_body_filter_set,
       NGX_HTTP_LOC_CONF_OFFSET,
+      0,
+      NULL },
+
+    { ngx_string("js_balancer"),
+      NGX_HTTP_UPS_CONF|NGX_CONF_TAKE1,
+      ngx_http_js_balancer,
+      NGX_HTTP_SRV_CONF_OFFSET,
       0,
       NULL },
 
@@ -831,7 +902,7 @@ static ngx_http_module_t  ngx_http_js_module_ctx = {
     ngx_http_js_create_main_conf,  /* create main configuration */
     NULL,                          /* init main configuration */
 
-    NULL,                          /* create server configuration */
+    ngx_http_js_create_srv_conf,   /* create server configuration */
     NULL,                          /* merge server configuration */
 
     ngx_http_js_create_loc_conf,   /* create location configuration */
@@ -880,6 +951,15 @@ static njs_external_t  ngx_http_js_ext_request[] = {
         .enumerable = 1,
         .u.property = {
             .handler = ngx_http_js_ext_get_args,
+        }
+    },
+
+    {
+        .flags = NJS_EXTERN_PROPERTY,
+        .name.string = njs_str("balancer"),
+        .enumerable = 1,
+        .u.property = {
+            .handler = ngx_http_js_ext_get_balancer,
         }
     },
 
@@ -1420,6 +1500,7 @@ static ngx_http_js_entry_t ngx_http_methods[] = {
 static const JSCFunctionListEntry ngx_http_qjs_ext_request[] = {
     JS_PROP_STRING_DEF("[Symbol.toStringTag]", "Request", JS_PROP_CONFIGURABLE),
     JS_CGETSET_DEF("args", ngx_http_qjs_ext_args, NULL),
+    JS_CGETSET_DEF("balancer", ngx_http_qjs_ext_balancer, NULL),
     JS_CFUNC_DEF("done", 0, ngx_http_qjs_ext_done),
     JS_CFUNC_MAGIC_DEF("error", 1, ngx_http_qjs_ext_log, NGX_LOG_ERR),
     JS_CFUNC_DEF("finish", 0, ngx_http_qjs_ext_finish),
@@ -3021,12 +3102,20 @@ static njs_int_t
 ngx_http_js_ext_send_header(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
     njs_index_t unused, njs_value_t *retval)
 {
+    ngx_http_js_ctx_t   *ctx;
     ngx_http_request_t  *r;
 
     r = njs_vm_external(vm, ngx_http_js_request_proto_id,
                         njs_argument(args, 0));
     if (r == NULL) {
         njs_vm_type_error(vm, "\"this\" is not an external");
+        return NJS_ERROR;
+    }
+
+    ctx = ngx_http_get_module_ctx(r, ngx_http_js_module);
+
+    if (ctx->balancer != NULL) {
+        njs_vm_type_error(vm, "cannot send header in balancer");
         return NJS_ERROR;
     }
 
@@ -3070,6 +3159,11 @@ ngx_http_js_ext_send(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
 
     if (ctx->filter) {
         njs_vm_type_error(vm, "cannot send while in body filter");
+        return NJS_ERROR;
+    }
+
+    if (ctx->balancer != NULL) {
+        njs_vm_type_error(vm, "cannot send in balancer");
         return NJS_ERROR;
     }
 
@@ -3281,12 +3375,17 @@ ngx_http_js_ext_finish(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
         return NJS_ERROR;
     }
 
+    ctx = ngx_http_get_module_ctx(r, ngx_http_js_module);
+
+    if (ctx->balancer != NULL) {
+        njs_vm_type_error(vm, "cannot finish in balancer");
+        return NJS_ERROR;
+    }
+
     if (ngx_http_send_special(r, NGX_HTTP_LAST) == NGX_ERROR) {
         njs_vm_error(vm, "failed to send response");
         return NJS_ERROR;
     }
-
-    ctx = ngx_http_get_module_ctx(r, ngx_http_js_module);
 
     ctx->status = NGX_OK;
 
@@ -3323,6 +3422,11 @@ ngx_http_js_ext_return(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
     }
 
     ctx = ngx_http_get_module_ctx(r, ngx_http_js_module);
+
+    if (ctx->balancer != NULL) {
+        njs_vm_type_error(vm, "cannot return in balancer");
+        return NJS_ERROR;
+    }
 
     if (status < NGX_HTTP_BAD_REQUEST
         || !njs_value_is_null_or_undefined(njs_arg(args, nargs, 2)))
@@ -3380,6 +3484,11 @@ ngx_http_js_ext_decline(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
 
     ctx = ngx_http_get_module_ctx(r, ngx_http_js_module);
 
+    if (ctx->balancer != NULL) {
+        njs_vm_type_error(vm, "cannot decline in balancer");
+        return NJS_ERROR;
+    }
+
     ctx->status = NGX_DECLINED;
 
     njs_value_undefined_set(retval);
@@ -3414,6 +3523,11 @@ ngx_http_js_ext_internal_redirect(njs_vm_t *vm, njs_value_t *args,
     if (ctx->filter) {
         njs_vm_type_error(vm, "internalRedirect cannot be called while "
                           "filtering");
+        return NJS_ERROR;
+    }
+
+    if (ctx->balancer != NULL) {
+        njs_vm_type_error(vm, "internalRedirect cannot be called in balancer");
         return NJS_ERROR;
     }
 
@@ -3521,6 +3635,26 @@ ngx_http_js_ext_get_remote_address(njs_vm_t *vm, njs_object_prop_t *prop,
 
     return njs_vm_value_string_create(vm, retval, c->addr_text.data,
                                       c->addr_text.len);
+}
+
+
+static njs_int_t
+ngx_http_js_ext_get_balancer(njs_vm_t *vm, njs_object_prop_t *prop,
+    uint32_t unused, njs_value_t *value, njs_value_t *setval,
+    njs_value_t *retval)
+{
+    ngx_http_js_ctx_t   *ctx;
+    ngx_http_request_t  *r;
+
+    r = njs_vm_external(vm, ngx_http_js_request_proto_id, value);
+    if (r == NULL) {
+        njs_value_undefined_set(retval);
+        return NJS_DECLINED;
+    }
+
+    ctx = ngx_http_get_module_ctx(r, ngx_http_js_module);
+
+    return ngx_js_balancer_make(vm, (ngx_js_ctx_t *) ctx, retval);
 }
 
 
@@ -3990,6 +4124,11 @@ ngx_http_js_ext_read_request_body(njs_vm_t *vm, njs_value_t *args,
         goto resolve;
     }
 
+    if (ctx->balancer != NULL) {
+        njs_vm_type_error(vm, "cannot read request body in balancer");
+        return NJS_ERROR;
+    }
+
     if (ctx->body_read_event) {
         njs_vm_type_error(vm, "request body is already being read");
         return NJS_ERROR;
@@ -4098,6 +4237,11 @@ ngx_http_js_ext_read_request_form(njs_vm_t *vm, njs_value_t *args,
 
     if (r->request_body) {
         goto resolve;
+    }
+
+    if (ctx->balancer != NULL) {
+        njs_vm_type_error(vm, "cannot read request body in balancer");
+        return NJS_ERROR;
     }
 
     if (ctx->body_read_event) {
@@ -4835,6 +4979,11 @@ ngx_http_js_ext_subrequest(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
     }
 
     ctx = ngx_http_get_module_ctx(r, ngx_http_js_module);
+
+    if (ctx->balancer != NULL) {
+        njs_vm_type_error(vm, "subrequest cannot be called in balancer");
+        return NJS_ERROR;
+    }
 
     if (r->subrequest_in_memory) {
         njs_vm_type_error(vm, "subrequest can only be created for "
@@ -6069,6 +6218,10 @@ ngx_http_js_ctx(ngx_http_request_t *r)
 static njs_int_t
 ngx_js_http_init(njs_vm_t *vm)
 {
+    if (ngx_js_balancer_register(vm) != NJS_OK) {
+        return NJS_ERROR;
+    }
+
     ngx_http_js_request_proto_id = njs_vm_external_prototype(vm,
                                            ngx_http_js_ext_request,
                                            njs_nitems(ngx_http_js_ext_request));
@@ -6155,6 +6308,23 @@ ngx_http_qjs_ext_args(JSContext *cx, JSValueConst this_val)
 
 
 static JSValue
+ngx_http_qjs_ext_balancer(JSContext *cx, JSValueConst this_val)
+{
+    ngx_http_js_ctx_t   *ctx;
+    ngx_http_request_t  *r;
+
+    r = ngx_http_qjs_request(cx, this_val);
+    if (r == NULL) {
+        return JS_EXCEPTION;
+    }
+
+    ctx = ngx_http_get_module_ctx(r, ngx_http_js_module);
+
+    return ngx_qjs_balancer_make(cx, (ngx_js_ctx_t *) ctx);
+}
+
+
+static JSValue
 ngx_http_qjs_ext_done(JSContext *cx, JSValueConst this_val,
     int argc, JSValueConst *argv)
 {
@@ -6190,11 +6360,15 @@ ngx_http_qjs_ext_finish(JSContext *cx, JSValueConst this_val,
         return JS_EXCEPTION;
     }
 
+    ctx = ngx_http_get_module_ctx(r, ngx_http_js_module);
+
+    if (ctx->balancer != NULL) {
+        return JS_ThrowTypeError(cx, "cannot finish in balancer");
+    }
+
     if (ngx_http_send_special(r, NGX_HTTP_LAST) == NGX_ERROR) {
         return qjs_throw_error(cx, "failed to send response");
     }
-
-    ctx = ngx_http_get_module_ctx(r, ngx_http_js_module);
 
     ctx->status = NGX_OK;
 
@@ -6300,6 +6474,11 @@ ngx_http_qjs_ext_internal_redirect(JSContext *cx, JSValueConst this_val,
     if (ctx->filter) {
         return JS_ThrowTypeError(cx,
                          "internalRedirect cannot be called while filtering");
+    }
+
+    if (ctx->balancer != NULL) {
+        return JS_ThrowTypeError(cx,
+                         "internalRedirect cannot be called in balancer");
     }
 
     if (ngx_qjs_string(cx, r->pool, argv[0], &uri) != NGX_OK) {
@@ -6618,6 +6797,10 @@ ngx_http_qjs_ext_read_request_body(JSContext *cx, JSValueConst this_val,
         goto resolve;
     }
 
+    if (ctx->balancer != NULL) {
+        return JS_ThrowTypeError(cx, "cannot read request body in balancer");
+    }
+
     if (ctx->body_read_event) {
         return JS_ThrowTypeError(cx, "request body is already being read");
     }
@@ -6776,6 +6959,10 @@ ngx_http_qjs_ext_read_request_form(JSContext *cx, JSValueConst this_val,
 
     if (r->request_body) {
         goto resolve;
+    }
+
+    if (ctx->balancer != NULL) {
+        return JS_ThrowTypeError(cx, "cannot read request body in balancer");
     }
 
     if (ctx->body_read_event) {
@@ -7087,6 +7274,12 @@ ngx_http_qjs_ext_return(JSContext *cx, JSValueConst this_val,
 
     ctx = ngx_http_get_module_ctx(r, ngx_http_js_module);
 
+    if (ctx->balancer != NULL) {
+        return JS_ThrowTypeError(cx,
+                                 "cannot return response in balancer, "
+                                 "use r.balancer.reject()");
+    }
+
     if (status < NGX_HTTP_BAD_REQUEST || !JS_IsNullOrUndefined(argv[1])) {
         if (ngx_http_js_status_is_redirect(status)) {
             if (ngx_qjs_header_value(cx, r->pool, argv[1], &body) != NGX_OK) {
@@ -7131,6 +7324,10 @@ ngx_http_qjs_ext_decline(JSContext *cx, JSValueConst this_val,
     }
 
     ctx = ngx_http_get_module_ctx(r, ngx_http_js_module);
+
+    if (ctx->balancer != NULL) {
+        return JS_ThrowTypeError(cx, "cannot decline in balancer");
+    }
 
     ctx->status = NGX_DECLINED;
 
@@ -7212,6 +7409,10 @@ ngx_http_qjs_ext_send(JSContext *cx, JSValueConst this_val,
 
     if (ctx->filter) {
         return JS_ThrowTypeError(cx, "cannot send while in body filter");
+    }
+
+    if (ctx->balancer != NULL) {
+        return JS_ThrowTypeError(cx, "cannot send in balancer");
     }
 
     out = NULL;
@@ -7404,11 +7605,18 @@ static JSValue
 ngx_http_qjs_ext_send_header(JSContext *cx, JSValueConst this_val,
     int argc, JSValueConst *argv)
 {
+    ngx_http_js_ctx_t   *ctx;
     ngx_http_request_t  *r;
 
     r = ngx_http_qjs_request(cx, this_val);
     if (r == NULL) {
         return JS_EXCEPTION;
+    }
+
+    ctx = ngx_http_get_module_ctx(r, ngx_http_js_module);
+
+    if (ctx->balancer != NULL) {
+        return JS_ThrowTypeError(cx, "cannot send header in balancer");
     }
 
     if (ngx_http_set_content_type(r) != NGX_OK) {
@@ -7583,6 +7791,11 @@ ngx_http_qjs_ext_subrequest(JSContext *cx, JSValueConst this_val,
 
     ctx = (ngx_http_js_ctx_t *) ngx_qjs_external_ctx(cx,
                                                    JS_GetContextOpaque(cx));
+
+    if (ctx != NULL && ctx->balancer != NULL) {
+        return JS_ThrowTypeError(cx,
+                                 "subrequest cannot be created in balancer");
+    }
 
     if (r->subrequest_in_memory) {
         return JS_ThrowTypeError(cx, "subrequest can only be created for "
@@ -9540,6 +9753,10 @@ ngx_engine_qjs_clone(ngx_js_ctx_t *ctx, ngx_js_loc_conf_t *cf,
         }
     }
 
+    if (ngx_qjs_balancer_register(cx) != NGX_OK) {
+        goto failed;
+    }
+
     if (proto_id == ngx_http_js_request_proto_id) {
         proto_id = NGX_QJS_CLASS_ID_HTTP_REQUEST;
 
@@ -10087,6 +10304,877 @@ ngx_http_js_body_filter_set(ngx_conf_t *cf, ngx_command_t *cmd, void *conf)
     }
 
     return NGX_CONF_OK;
+}
+
+
+static char *
+ngx_http_js_balancer(ngx_conf_t *cf, ngx_command_t *cmd, void *conf)
+{
+    ngx_http_js_srv_conf_t  *jbcf = conf;
+
+    ngx_url_t                      u;
+    ngx_str_t                     *value;
+    ngx_http_upstream_server_t    *us;
+    ngx_http_upstream_srv_conf_t  *uscf;
+
+    if (jbcf->fname.len != 0) {
+        return "is duplicate";
+    }
+
+    value = cf->args->elts;
+    jbcf->fname = value[1];
+
+    uscf = ngx_http_conf_get_module_srv_conf(cf, ngx_http_upstream_module);
+
+    if (uscf->servers == NULL) {
+        uscf->servers = ngx_array_create(cf->pool, 1,
+                                         sizeof(ngx_http_upstream_server_t));
+        if (uscf->servers == NULL) {
+            return NGX_CONF_ERROR;
+        }
+    }
+
+    if (uscf->servers->nelts == 0) {
+        us = ngx_array_push(uscf->servers);
+        if (us == NULL) {
+            return NGX_CONF_ERROR;
+        }
+
+        ngx_memzero(us, sizeof(ngx_http_upstream_server_t));
+        ngx_memzero(&u, sizeof(ngx_url_t));
+
+        ngx_str_set(&u.url, "0.0.0.1:80");
+
+        if (ngx_parse_url(cf->pool, &u) != NGX_OK) {
+            return NGX_CONF_ERROR;
+        }
+
+        us->name = u.url;
+        us->addrs = u.addrs;
+        us->naddrs = u.naddrs;
+        us->weight = 1;
+        us->max_fails = 1;
+        us->fail_timeout = 10;
+        us->down = 1;
+
+        jbcf->placeholder = 1;
+    }
+
+    jbcf->orig_init_upstream = uscf->peer.init_upstream
+                               ? uscf->peer.init_upstream
+                               : ngx_http_upstream_init_round_robin;
+
+    uscf->peer.init_upstream = ngx_http_js_balancer_init;
+
+    return NGX_CONF_OK;
+}
+
+
+static ngx_int_t
+ngx_http_js_balancer_init(ngx_conf_t *cf, ngx_http_upstream_srv_conf_t *us)
+{
+    ngx_http_js_srv_conf_t      *jbcf;
+    ngx_http_upstream_server_t  *servers;
+
+    jbcf = ngx_http_conf_upstream_srv_conf(us, ngx_http_js_module);
+
+    if (jbcf->placeholder && us->servers->nelts > 1) {
+        servers = us->servers->elts;
+        ngx_memmove(servers, servers + 1,
+                    (us->servers->nelts - 1) * us->servers->size);
+        us->servers->nelts--;
+        jbcf->placeholder = 0;
+    }
+
+    if (jbcf->orig_init_upstream(cf, us) != NGX_OK) {
+        return NGX_ERROR;
+    }
+
+    jbcf->orig_init_peer = us->peer.init;
+    us->peer.init = ngx_http_js_balancer_init_peer;
+
+    return NGX_OK;
+}
+
+
+static ngx_int_t
+ngx_http_js_balancer_init_peer(ngx_http_request_t *r,
+    ngx_http_upstream_srv_conf_t *us)
+{
+    ngx_uint_t                         np, nb;
+    ngx_http_upstream_t               *u;
+    ngx_http_js_srv_conf_t            *jbcf;
+    ngx_http_upstream_rr_peers_t      *peers;
+    ngx_http_upstream_rr_peer_data_t  *rrp;
+    ngx_http_js_balancer_peer_data_t  *bp;
+
+    jbcf = ngx_http_conf_upstream_srv_conf(us, ngx_http_js_module);
+
+    if (jbcf->orig_init_peer(r, us) != NGX_OK) {
+        return NGX_ERROR;
+    }
+
+    u = r->upstream;
+    rrp = u->peer.data;
+    peers = us->peer.data;
+
+    if (rrp == NULL || rrp->peers != peers) {
+        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0,
+                      "js_balancer is incompatible with upstream \"%V\" "
+                      "peer balancer", &us->host);
+        return NGX_ERROR;
+    }
+
+    bp = ngx_pcalloc(r->pool, sizeof(ngx_http_js_balancer_peer_data_t));
+    if (bp == NULL) {
+        return NGX_ERROR;
+    }
+
+    ngx_http_upstream_rr_peers_rlock(peers);
+
+    np = peers->number;
+    nb = peers->next ? peers->next->number : 0;
+    bp->primary_peers = peers;
+    bp->backup_peers = peers->next;
+    bp->primary_nbits = np;
+    bp->backup_nbits = nb;
+
+    ngx_http_upstream_rr_peers_unlock(peers);
+
+    if (np > 0) {
+        bp->primary_tried = ngx_js_balancer_bitmap_alloc(r->pool, np);
+        if (bp->primary_tried == NULL) {
+            return NGX_ERROR;
+        }
+    }
+
+    if (nb > 0) {
+        bp->backup_tried = ngx_js_balancer_bitmap_alloc(r->pool, nb);
+        if (bp->backup_tried == NULL) {
+            return NGX_ERROR;
+        }
+    }
+
+    bp->request = r;
+    bp->conf = jbcf;
+    bp->orig_data = u->peer.data;
+    bp->orig_get = u->peer.get;
+    bp->orig_free = u->peer.free;
+    bp->orig_notify = u->peer.notify;
+    bp->orig_local = u->peer.local;
+    bp->orig_transparent = u->peer.transparent;
+#if (NGX_HTTP_SSL || NGX_COMPAT)
+    bp->orig_ssl_name = u->ssl_name;
+#endif
+
+    u->peer.data = bp;
+    u->peer.get = ngx_http_js_balancer_get_peer;
+    u->peer.free = ngx_http_js_balancer_free_peer;
+
+    if (u->peer.notify) {
+        u->peer.notify = ngx_http_js_balancer_notify_peer;
+    }
+
+#if (NGX_SSL || NGX_COMPAT)
+    bp->orig_set_session = u->peer.set_session;
+    bp->orig_save_session = u->peer.save_session;
+    u->peer.set_session = ngx_http_js_balancer_set_session;
+    u->peer.save_session = ngx_http_js_balancer_save_session;
+#endif
+
+    return NGX_OK;
+}
+
+
+static ngx_int_t
+ngx_http_js_balancer_copy_str(ngx_pool_t *pool, ngx_uint_t shared,
+    ngx_str_t *dst, ngx_str_t *src)
+{
+    if (src->len == 0) {
+        ngx_str_null(dst);
+        return NGX_OK;
+    }
+
+    if (!shared) {
+        *dst = *src;
+        return NGX_OK;
+    }
+
+    dst->data = ngx_pnalloc(pool, src->len);
+    if (dst->data == NULL) {
+        return NGX_ERROR;
+    }
+
+    ngx_memcpy(dst->data, src->data, src->len);
+    dst->len = src->len;
+
+    return NGX_OK;
+}
+
+
+static ngx_int_t
+ngx_http_js_balancer_fill_group(ngx_js_balancer_t *bal,
+    ngx_http_upstream_rr_peers_t *peers, uintptr_t *tried_map,
+    ngx_uint_t tried_nbits, ngx_uint_t max_peers, ngx_uint_t backup,
+    ngx_uint_t *idx)
+{
+    time_t                        now;
+    ngx_uint_t                    i, shared, tried, unavail;
+    ngx_js_balancer_peer_t       *entry;
+    ngx_http_upstream_rr_peer_t  *peer;
+
+    now = ngx_time();
+
+#if (NGX_HTTP_UPSTREAM_ZONE)
+    shared = (peers->shpool != NULL);
+#else
+    shared = 0;
+#endif
+
+    for (peer = peers->peer, i = 0;
+         peer != NULL && i < max_peers;
+         peer = peer->next, i++)
+    {
+        ngx_http_upstream_rr_peer_lock(peers, peer);
+
+        entry = &bal->peers[*idx];
+        entry->peer = peer;
+        entry->index = *idx;
+        entry->group = backup;
+        entry->group_index = i;
+        entry->backup = backup ? 1 : 0;
+        entry->weight = peer->weight;
+        entry->effective_weight = peer->effective_weight;
+        entry->conns = peer->conns;
+        entry->max_conns = peer->max_conns;
+        entry->fails = peer->fails;
+        entry->down = (peer->down != 0);
+
+        tried = (i < tried_nbits) ? ngx_js_balancer_bitmap_get(tried_map, i)
+                                  : 0;
+        entry->tried = tried ? 1 : 0;
+
+        unavail = peer->down
+                  || (peer->max_fails
+                      && peer->fails >= peer->max_fails
+                      && now - peer->checked <= peer->fail_timeout)
+                  || (peer->max_conns && peer->conns >= peer->max_conns);
+
+        entry->available = (!tried && !unavail) ? 1 : 0;
+
+        if (ngx_http_js_balancer_copy_str(bal->pool, shared, &entry->name,
+                                          &peer->name)
+            != NGX_OK
+            || ngx_http_js_balancer_copy_str(bal->pool, shared, &entry->server,
+                                             &peer->server)
+               != NGX_OK
+#if (NGX_HTTP_UPSTREAM_SID                                                    \
+     || (NGX_COMPAT && defined(nginx_version) && (nginx_version >= 1029006)))
+            || ngx_http_js_balancer_copy_str(bal->pool, shared, &entry->sid,
+                                             &peer->sid)
+               != NGX_OK
+#endif
+            )
+        {
+            ngx_http_upstream_rr_peer_unlock(peers, peer);
+            return NGX_ERROR;
+        }
+
+        ngx_http_upstream_rr_peer_unlock(peers, peer);
+
+        (*idx)++;
+    }
+
+    return NGX_OK;
+}
+
+
+static ngx_int_t
+ngx_http_js_balancer_snapshot_peers(ngx_js_balancer_t *bal)
+{
+    ngx_int_t                          rc;
+    ngx_uint_t                         np, nb, total, idx;
+    ngx_http_upstream_rr_peers_t      *primary, *backup;
+    ngx_http_js_balancer_peer_data_t  *bp;
+
+    bp = bal->data;
+
+    if (bp->conf->placeholder) {
+        bal->peers = NULL;
+        bal->npeers = 0;
+        return NGX_OK;
+    }
+
+    primary = bp->primary_peers;
+
+    ngx_http_upstream_rr_peers_rlock(primary);
+
+    backup = primary->next;
+    bp->backup_peers = backup;
+
+    np = primary->number;
+    nb = backup ? backup->number : 0;
+    total = np + nb;
+
+    if (total == 0) {
+        ngx_http_upstream_rr_peers_unlock(primary);
+        bal->peers = NULL;
+        bal->npeers = 0;
+        return NGX_OK;
+    }
+
+    bal->peers = ngx_pcalloc(bal->pool, total * sizeof(ngx_js_balancer_peer_t));
+    if (bal->peers == NULL) {
+        ngx_http_upstream_rr_peers_unlock(primary);
+        return NGX_ERROR;
+    }
+
+    if (np > 0) {
+        bal->primary_excl = ngx_js_balancer_bitmap_alloc(bal->pool, np);
+        if (bal->primary_excl == NULL) {
+            ngx_http_upstream_rr_peers_unlock(primary);
+            return NGX_ERROR;
+        }
+    }
+
+    if (nb > 0) {
+        bal->backup_excl = ngx_js_balancer_bitmap_alloc(bal->pool, nb);
+        if (bal->backup_excl == NULL) {
+            ngx_http_upstream_rr_peers_unlock(primary);
+            return NGX_ERROR;
+        }
+    }
+
+    idx = 0;
+
+    rc = ngx_http_js_balancer_fill_group(bal, primary, bp->primary_tried,
+                                         bp->primary_nbits, np, 0, &idx);
+    ngx_http_upstream_rr_peers_unlock(primary);
+
+    if (rc != NGX_OK) {
+        return NGX_ERROR;
+    }
+
+    if (backup != NULL && nb > 0) {
+        ngx_http_upstream_rr_peers_rlock(backup);
+
+        rc = ngx_http_js_balancer_fill_group(bal, backup, bp->backup_tried,
+                                             bp->backup_nbits,
+                                             ngx_min(nb, backup->number), 1,
+                                             &idx);
+
+        ngx_http_upstream_rr_peers_unlock(backup);
+
+        if (rc != NGX_OK) {
+            return NGX_ERROR;
+        }
+    }
+
+    bal->npeers = idx;
+
+    return NGX_OK;
+}
+
+
+static ngx_int_t
+ngx_http_js_balancer_recreate_request(void *data)
+{
+    ngx_int_t                          rc;
+    ngx_chain_t                       *saved;
+    ngx_http_request_t                *r;
+    ngx_http_upstream_t               *u;
+    ngx_http_js_balancer_peer_data_t  *bp;
+
+    bp = data;
+    r = bp->request;
+    u = r->upstream;
+
+    if (u == NULL || u->create_request == NULL) {
+        return NGX_ERROR;
+    }
+
+    saved = u->request_bufs;
+    u->request_bufs = (r->request_body != NULL) ? r->request_body->bufs : NULL;
+
+    rc = u->create_request(r);
+    if (rc != NGX_OK) {
+        u->request_bufs = saved;
+    }
+
+    return rc;
+}
+
+
+static void
+ngx_http_js_balancer_save_last_peer(ngx_http_js_balancer_peer_data_t *bp,
+    ngx_http_upstream_rr_peers_t *peers, ngx_str_t *name)
+{
+    ngx_uint_t  shared;
+
+#if (NGX_HTTP_UPSTREAM_ZONE)
+    shared = (peers != NULL && peers->shpool != NULL);
+#else
+    shared = 0;
+#endif
+
+    if (ngx_http_js_balancer_copy_str(bp->request->pool, shared,
+                                      &bp->last_peer, name)
+        != NGX_OK)
+    {
+        ngx_str_null(&bp->last_peer);
+    }
+}
+
+
+static void
+ngx_http_js_balancer_release_peer(ngx_peer_connection_t *pc,
+    ngx_http_js_balancer_peer_data_t *bp, ngx_uint_t use_orig)
+{
+    ngx_uint_t                         tries;
+    ngx_http_upstream_rr_peer_data_t  *rrp;
+
+    rrp = bp->orig_data;
+    tries = pc->tries;
+
+    if (use_orig) {
+        bp->orig_free(pc, bp->orig_data, 0);
+
+    } else {
+        ngx_http_upstream_free_round_robin_peer(pc, rrp, 0);
+    }
+
+    pc->tries = tries;
+    pc->sockaddr = NULL;
+    pc->socklen = 0;
+    rrp->current = NULL;
+#if (NGX_HTTP_UPSTREAM_SID                                                    \
+     || (NGX_COMPAT && defined(nginx_version) && (nginx_version >= 1029006)))
+    pc->sid = NULL;
+#endif
+}
+
+
+static ngx_uint_t
+ngx_http_js_balancer_all_masked(uintptr_t *map, ngx_uint_t nbits)
+{
+    ngx_uint_t  i;
+
+    for (i = 0; i < nbits; i++) {
+        if (!ngx_js_balancer_bitmap_get(map, i)) {
+            return 0;
+        }
+    }
+
+    return 1;
+}
+
+
+static ngx_int_t
+ngx_http_js_balancer_find_peer_index(ngx_http_upstream_rr_peers_t *peers,
+    ngx_http_upstream_rr_peer_t *target, ngx_uint_t *idx)
+{
+    ngx_uint_t                    i;
+    ngx_http_upstream_rr_peer_t  *peer;
+
+    ngx_http_upstream_rr_peers_rlock(peers);
+
+    for (peer = peers->peer, i = 0; peer != NULL; peer = peer->next, i++) {
+        if (peer == target) {
+            *idx = i;
+            ngx_http_upstream_rr_peers_unlock(peers);
+            return NGX_OK;
+        }
+    }
+
+    ngx_http_upstream_rr_peers_unlock(peers);
+
+    return NGX_DECLINED;
+}
+
+
+static ngx_int_t
+ngx_http_js_balancer_get_peer(ngx_peer_connection_t *pc, void *data)
+{
+    ngx_http_js_balancer_peer_data_t  *bp = data;
+
+    ngx_int_t                          rc;
+    njs_int_t                          pending;
+    uintptr_t                         *scratch, *saved_tried;
+    ngx_uint_t                         i, idx, nbits;
+    ngx_js_balancer_t                  bal;
+    ngx_http_js_ctx_t                 *ctx;
+    ngx_http_request_t                *r;
+    ngx_http_upstream_t               *u;
+    ngx_js_balancer_peer_t            *sel;
+    ngx_http_upstream_state_t         *state;
+    ngx_http_upstream_rr_peers_t      *target, *saved_peers;
+    ngx_http_upstream_rr_peer_data_t  *rrp;
+
+    r = bp->request;
+    u = r->upstream;
+    rrp = bp->orig_data;
+
+    rc = ngx_http_js_init_vm(r, ngx_http_js_request_proto_id);
+    if (rc == NGX_ERROR || rc == NGX_DECLINED) {
+        if (rc == NGX_DECLINED) {
+            ngx_log_error(NGX_LOG_ERR, pc->log, 0,
+                          "no \"js_import\" defined for \"js_balancer\" \"%V\"",
+                          &bp->conf->fname);
+        }
+
+        return NGX_ERROR;
+    }
+
+    ctx = ngx_http_get_module_ctx(r, ngx_http_js_module);
+
+    bp->attempt++;
+    bp->total_tries++;
+    bp->custom_peer = 0;
+    bp->skip_session = 0;
+
+    ngx_js_balancer_init(&bal, r->pool, pc->log, bp);
+
+    bal.attempt = bp->attempt;
+    bal.tries = pc->tries;
+    bal.max_tries = u->conf->next_upstream_tries;
+    bal.total_tries = bp->total_tries;
+    bal.last_state = bp->last_state;
+    bal.last_peer = bp->last_peer;
+
+    if (bp->last_state != 0
+        && r->upstream_states != NULL && r->upstream_states->nelts > 1)
+    {
+        state = r->upstream_states->elts;
+        bal.last_status = state[r->upstream_states->nelts - 2].status;
+    }
+
+    bal.snapshot_peers = ngx_http_js_balancer_snapshot_peers;
+    bal.recreate_request = ngx_http_js_balancer_recreate_request;
+
+    ctx->balancer = &bal;
+    pending = ngx_js_ctx_pending(ctx);
+
+    ngx_log_debug2(NGX_LOG_DEBUG_HTTP, pc->log, 0,
+                   "http js balancer call \"%V\", try: %ui",
+                   &bp->conf->fname, pc->tries);
+
+    rc = ctx->engine->call((ngx_js_ctx_t *) ctx, &bp->conf->fname,
+                           &ctx->args[0], 1);
+
+    ctx->balancer = NULL;
+
+    if (ngx_js_balancer_call_finish((ngx_js_ctx_t *) ctx, &bal,
+                                    &bp->conf->fname, pc->log, rc, pending)
+        != NGX_OK)
+    {
+        return NGX_ERROR;
+    }
+
+    if (bal.has_local) {
+        pc->local = bal.local;
+        pc->transparent = 0;
+
+    } else {
+        pc->local = bp->orig_local;
+        pc->transparent = bp->orig_transparent;
+    }
+
+#if (NGX_HTTP_SSL || NGX_COMPAT)
+    if (u->ssl) {
+        u->ssl_name = bal.has_host ? bal.host : bp->orig_ssl_name;
+    }
+#endif
+
+    if (bal.action == NGX_JS_BALANCER_REJECT) {
+        pc->name = bp->primary_peers->name;
+        return bal.reject_status;
+    }
+
+    if (bal.has_more_tries && pc->tries > 0) {
+        pc->tries += bal.more_tries;
+    }
+
+    if (bal.action == NGX_JS_BALANCER_CUSTOM_ADDR) {
+        bp->custom_peer = 1;
+        rrp->current = NULL;
+
+        pc->sockaddr = bal.sockaddr;
+        pc->socklen = bal.socklen;
+        pc->name = bal.addr_text;
+        pc->cached = 0;
+        pc->connection = NULL;
+#if (NGX_HTTP_UPSTREAM_SID                                                    \
+     || (NGX_COMPAT && defined(nginx_version) && (nginx_version >= 1029006)))
+        pc->sid = NULL;
+#endif
+
+        if (pc->tries == 0) {
+            pc->tries = 1 + (bal.has_more_tries ? bal.more_tries : 0);
+        }
+
+        bp->last_peer = *pc->name;
+
+        return NGX_OK;
+    }
+
+#if (NGX_HTTP_UPSTREAM_ZONE                                                   \
+     && defined(nginx_version) && (nginx_version >= 1027003))
+    ngx_http_upstream_rr_peers_rlock(bp->primary_peers);
+
+    if (bp->primary_peers->config
+        && rrp->config != *bp->primary_peers->config)
+    {
+        ngx_http_upstream_rr_peers_unlock(bp->primary_peers);
+        pc->name = bp->primary_peers->name;
+        return NGX_BUSY;
+    }
+
+    ngx_http_upstream_rr_peers_unlock(bp->primary_peers);
+#endif
+
+    if (bal.action == NGX_JS_BALANCER_SELECT_PEER) {
+        sel = &bal.peers[bal.selected_index];
+        target = sel->backup ? bp->backup_peers : bp->primary_peers;
+        nbits = sel->backup ? bp->backup_nbits : bp->primary_nbits;
+
+        if (target == NULL || sel->group_index >= nbits) {
+            pc->name = bp->primary_peers->name;
+            return NGX_BUSY;
+        }
+
+        scratch = ngx_js_balancer_bitmap_alloc(r->pool,
+                                               ngx_max(bp->primary_nbits,
+                                                       bp->backup_nbits));
+        if (scratch == NULL) {
+            return NGX_ERROR;
+        }
+
+        for (i = 0; i < nbits; i++) {
+            if (i != sel->group_index) {
+                ngx_js_balancer_bitmap_set(scratch, i);
+            }
+        }
+
+        saved_peers = rrp->peers;
+        saved_tried = rrp->tried;
+
+        rrp->peers = target;
+        rrp->tried = scratch;
+
+        rc = ngx_http_upstream_get_round_robin_peer(pc, rrp);
+
+        rrp->tried = saved_tried;
+
+        if (rc != NGX_OK) {
+            rrp->peers = saved_peers;
+            return rc;
+        }
+
+        if (rrp->current != sel->peer) {
+            ngx_http_js_balancer_release_peer(pc, bp, 0);
+            rrp->peers = saved_peers;
+            pc->name = target->name;
+            return NGX_BUSY;
+        }
+
+        ngx_js_balancer_bitmap_set(sel->backup ? bp->backup_tried
+                                               : bp->primary_tried,
+                                   sel->group_index);
+
+        if (bal.override_port != 0) {
+            if (ngx_js_balancer_apply_port(r->pool, pc, bal.override_port)
+                != NGX_OK)
+            {
+                ngx_http_js_balancer_release_peer(pc, bp, 0);
+                rrp->peers = saved_peers;
+                return NGX_ERROR;
+            }
+        }
+
+        bp->skip_session = (bal.override_port != 0 || bal.has_host);
+
+        if (pc->tries == 0) {
+            pc->tries = 1 + (bal.has_more_tries ? bal.more_tries : 0);
+        }
+
+        ngx_http_js_balancer_save_last_peer(bp,
+                                            bal.override_port ? NULL : target,
+                                            pc->name);
+
+        return NGX_OK;
+    }
+
+    /* NGX_JS_BALANCER_DELEGATE */
+
+    if (bp->conf->placeholder) {
+        pc->name = bp->primary_peers->name;
+        return NGX_BUSY;
+    }
+
+    rrp->peers = bp->primary_peers;
+    nbits = bp->primary_nbits;
+
+    ngx_js_balancer_bitmap_copy_or(rrp->tried, bp->primary_tried,
+                                   bal.primary_excl, nbits);
+
+    if (!ngx_http_js_balancer_all_masked(rrp->tried, nbits)) {
+        rc = bp->orig_get(pc, bp->orig_data);
+        if (rc != NGX_OK) {
+            return rc;
+        }
+
+        if (rrp->peers == bp->primary_peers) {
+            if (ngx_http_js_balancer_find_peer_index(bp->primary_peers,
+                                                     rrp->current, &idx)
+                == NGX_OK
+                && idx < bp->primary_nbits)
+            {
+                ngx_js_balancer_bitmap_set(bp->primary_tried, idx);
+            }
+
+            ngx_http_js_balancer_save_last_peer(bp, bp->primary_peers,
+                                                pc->name);
+            return NGX_OK;
+        }
+
+        /* orig_get fell through to backup_peers and reset rrp->tried */
+
+        if (bp->backup_peers != NULL
+            && ngx_http_js_balancer_find_peer_index(bp->backup_peers,
+                                                    rrp->current, &idx)
+               == NGX_OK
+            && idx < bp->backup_nbits)
+        {
+            if (!ngx_js_balancer_bitmap_get(bp->backup_tried, idx)
+                && !ngx_js_balancer_bitmap_get(bal.backup_excl, idx))
+            {
+                ngx_js_balancer_bitmap_set(bp->backup_tried, idx);
+                ngx_http_js_balancer_save_last_peer(bp, bp->backup_peers,
+                                                    pc->name);
+                return NGX_OK;
+            }
+        }
+
+        ngx_http_js_balancer_release_peer(pc, bp, 1);
+    }
+
+    if (bp->backup_peers == NULL || bp->backup_nbits == 0) {
+        pc->name = bp->primary_peers->name;
+        return NGX_BUSY;
+    }
+
+    rrp->peers = bp->backup_peers;
+    nbits = bp->backup_nbits;
+
+    ngx_js_balancer_bitmap_copy_or(rrp->tried, bp->backup_tried,
+                                   bal.backup_excl, nbits);
+
+    if (ngx_http_js_balancer_all_masked(rrp->tried, nbits)) {
+        pc->name = bp->backup_peers->name;
+        return NGX_BUSY;
+    }
+
+    rc = ngx_http_upstream_get_round_robin_peer(pc, rrp);
+    if (rc == NGX_OK) {
+        if (ngx_http_js_balancer_find_peer_index(bp->backup_peers,
+                                                 rrp->current, &idx)
+            == NGX_OK
+            && idx < bp->backup_nbits)
+        {
+            ngx_js_balancer_bitmap_set(bp->backup_tried, idx);
+        }
+
+        ngx_http_js_balancer_save_last_peer(bp, bp->backup_peers, pc->name);
+    }
+
+    return rc;
+}
+
+
+static void
+ngx_http_js_balancer_free_peer(ngx_peer_connection_t *pc, void *data,
+    ngx_uint_t state)
+{
+    ngx_http_js_balancer_peer_data_t  *bp = data;
+
+    ngx_uint_t  tries;
+
+    if (state != 0) {
+        bp->last_state = state;
+    }
+
+    if (bp->custom_peer) {
+        if (pc->tries) {
+            pc->tries--;
+        }
+
+        bp->custom_peer = 0;
+        return;
+    }
+
+    tries = pc->tries;
+
+    bp->orig_free(pc, bp->orig_data, state);
+
+    if (tries > 1 && pc->tries == 0) {
+        pc->tries = tries - 1;
+    }
+}
+
+
+static void
+ngx_http_js_balancer_notify_peer(ngx_peer_connection_t *pc, void *data,
+    ngx_uint_t type)
+{
+    ngx_http_js_balancer_peer_data_t  *bp = data;
+
+    if (!bp->custom_peer && bp->orig_notify != NULL) {
+        bp->orig_notify(pc, bp->orig_data, type);
+    }
+}
+
+
+#if (NGX_SSL || NGX_COMPAT)
+
+static ngx_int_t
+ngx_http_js_balancer_set_session(ngx_peer_connection_t *pc, void *data)
+{
+    ngx_http_js_balancer_peer_data_t  *bp = data;
+
+    if (bp->custom_peer || bp->skip_session || bp->orig_set_session == NULL) {
+        return NGX_OK;
+    }
+
+    return bp->orig_set_session(pc, bp->orig_data);
+}
+
+
+static void
+ngx_http_js_balancer_save_session(ngx_peer_connection_t *pc, void *data)
+{
+    ngx_http_js_balancer_peer_data_t  *bp = data;
+
+    if (bp->custom_peer || bp->skip_session || bp->orig_save_session == NULL) {
+        return;
+    }
+
+    bp->orig_save_session(pc, bp->orig_data);
+}
+
+#endif
+
+
+static void *
+ngx_http_js_create_srv_conf(ngx_conf_t *cf)
+{
+    ngx_http_js_srv_conf_t  *conf;
+
+    conf = ngx_pcalloc(cf->pool, sizeof(ngx_http_js_srv_conf_t));
+    if (conf == NULL) {
+        return NULL;
+    }
+
+    return conf;
 }
 
 
