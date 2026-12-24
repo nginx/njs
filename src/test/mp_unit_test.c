@@ -9,14 +9,6 @@
 
 
 typedef struct {
-    size_t      cluster_size;
-    size_t      page_alignment;
-    size_t      page_size;
-    size_t      min_chunk_size;
-} njs_mp_test_conf_t;
-
-
-typedef struct {
     uintptr_t   start;
     size_t      size;
     u_char      tag;
@@ -28,26 +20,6 @@ typedef enum {
     NJS_MP_TEST_REVERSE,
     NJS_MP_TEST_RANDOM,
 } njs_mp_test_order_t;
-
-
-static const njs_mp_test_conf_t  njs_mp_test_confs[] = {
-    /* Typical configuration on a host with 4K pages. */
-    { 8192, 128, 512, 16 },
-
-    /* Cluster size is not a power of two. */
-    { 512 * 3, 128, 512, 16 },
-    { 512 * 24, 128, 512, 16 },
-
-    /* The maximum of 256 pages in a cluster. */
-    { 512 * 256, 128, 512, 16 },
-
-    /* A single page in a cluster. */
-    { 512, 128, 512, 16 },
-
-    /* The maximum of 32 chunks in a page. */
-    { 4096, 128, 1024, 32 },
-    { 64 * 256, 64, 64, 16 },
-};
 
 
 static uint32_t
@@ -194,16 +166,13 @@ njs_mp_test_shuffle(njs_mp_test_item_t *items, njs_uint_t n, uint32_t *state)
 
 
 static njs_mp_t *
-njs_mp_test_create(const njs_mp_test_conf_t *conf)
+njs_mp_test_create(void)
 {
     njs_mp_t  *mp;
 
-    mp = njs_mp_create(conf->cluster_size, conf->page_alignment,
-                       conf->page_size, conf->min_chunk_size);
+    mp = njs_mp_create();
     if (mp == NULL) {
-        njs_printf("mp test: njs_mp_create(%uz, %uz, %uz, %uz) failed\n",
-                   conf->cluster_size, conf->page_alignment, conf->page_size,
-                   conf->min_chunk_size);
+        njs_printf("mp test: njs_mp_create() failed\n");
     }
 
     return mp;
@@ -235,8 +204,8 @@ njs_mp_test_done(njs_mp_t *mp)
  */
 
 static njs_int_t
-njs_mp_test_blocks(const njs_mp_test_conf_t *conf, njs_uint_t n, size_t min,
-    size_t max, njs_mp_test_order_t order)
+njs_mp_test_blocks(njs_uint_t n, size_t min, size_t max,
+    njs_mp_test_order_t order)
 {
     size_t              size;
     uint32_t            state;
@@ -245,7 +214,7 @@ njs_mp_test_blocks(const njs_mp_test_conf_t *conf, njs_uint_t n, size_t min,
     njs_mp_stat_t       stat;
     njs_mp_test_item_t  *items;
 
-    mp = njs_mp_test_create(conf);
+    mp = njs_mp_test_create();
     if (mp == NULL) {
         return NJS_ERROR;
     }
@@ -326,8 +295,7 @@ failed:
  */
 
 static njs_int_t
-njs_mp_test_churn(const njs_mp_test_conf_t *conf, njs_uint_t n,
-    njs_uint_t iters, size_t max)
+njs_mp_test_churn(njs_uint_t n, njs_uint_t iters, size_t max)
 {
     size_t              size;
     uint32_t            state;
@@ -335,7 +303,7 @@ njs_mp_test_churn(const njs_mp_test_conf_t *conf, njs_uint_t n,
     njs_uint_t          i, j;
     njs_mp_test_item_t  *items;
 
-    mp = njs_mp_test_create(conf);
+    mp = njs_mp_test_create();
     if (mp == NULL) {
         return NJS_ERROR;
     }
@@ -412,16 +380,14 @@ failed:
 /* One allocation of every size around the chunk and page edges. */
 
 static njs_int_t
-njs_mp_test_edges(const njs_mp_test_conf_t *conf)
+njs_mp_test_edges(size_t max)
 {
-    size_t              size, max;
+    size_t              size;
     njs_mp_t            *mp;
     njs_uint_t          i, n;
     njs_mp_test_item_t  *items;
 
-    max = conf->page_size * 2 + 1;
-
-    mp = njs_mp_test_create(conf);
+    mp = njs_mp_test_create();
     if (mp == NULL) {
         return NJS_ERROR;
     }
@@ -470,14 +436,14 @@ failed:
 
 
 static njs_int_t
-njs_mp_test_align(const njs_mp_test_conf_t *conf)
+njs_mp_test_align(void)
 {
     size_t              alignment, size;
     njs_mp_t            *mp;
     njs_uint_t          i, n;
     njs_mp_test_item_t  items[128];
 
-    mp = njs_mp_test_create(conf);
+    mp = njs_mp_test_create();
     if (mp == NULL) {
         return NJS_ERROR;
     }
@@ -491,7 +457,7 @@ njs_mp_test_align(const njs_mp_test_conf_t *conf)
      */
 
     for (alignment = sizeof(void *); alignment <= 4096; alignment *= 2) {
-        for (size = 1; size <= conf->page_size * 2; size *= 4) {
+        for (size = 1; size <= 1024; size *= 4) {
             if (n >= njs_nitems(items)) {
                 njs_printf("mp test: too many align cases\n");
                 goto failed;
@@ -542,82 +508,47 @@ failed:
 static njs_int_t
 njs_mp_unit_test(njs_uint_t n)
 {
-    size_t                    page;
-    njs_uint_t                i;
-    const char                *stage;
-    njs_mp_test_conf_t        conf;
+    const char  *stage;
 
     njs_printf("mp unit test started: %l blocks\n", (long) n);
 
-    for (i = 0; i < njs_nitems(njs_mp_test_confs); i++) {
-        conf = njs_mp_test_confs[i];
-        page = conf.page_size;
-
-        stage = "edges";
-        if (njs_mp_test_edges(&conf) != NJS_OK) {
-            goto failed;
-        }
-
-        stage = "alignment";
-        if (njs_mp_test_align(&conf) != NJS_OK) {
-            goto failed;
-        }
-
-        /* Chunks only. */
-
-        stage = "chunks forward";
-        if (njs_mp_test_blocks(&conf, n, 1, page / 2, NJS_MP_TEST_FORWARD)
-            != NJS_OK)
-        {
-            goto failed;
-        }
-
-        stage = "chunks reverse";
-        if (njs_mp_test_blocks(&conf, n, 1, page / 2, NJS_MP_TEST_REVERSE)
-            != NJS_OK)
-        {
-            goto failed;
-        }
-
-        stage = "chunks random";
-        if (njs_mp_test_blocks(&conf, n, 1, page / 2, NJS_MP_TEST_RANDOM)
-            != NJS_OK)
-        {
-            goto failed;
-        }
-
-        /* Allocations just over a page are large blocks of their own. */
-
-        stage = "large blocks";
-        if (njs_mp_test_blocks(&conf, n, page + 1, page + page / 4,
-                               NJS_MP_TEST_RANDOM)
-            != NJS_OK)
-        {
-            goto failed;
-        }
-
-        /* Chunks, whole pages and large blocks at the same time. */
-
-        stage = "mixed blocks";
-        if (njs_mp_test_blocks(&conf, n, 1, page * 4, NJS_MP_TEST_RANDOM)
-            != NJS_OK)
-        {
-            goto failed;
-        }
-
-        stage = "churn";
-        if (njs_mp_test_churn(&conf, n / 4, n, page * 2) != NJS_OK) {
-            goto failed;
-        }
+    stage = "edges";
+    if (njs_mp_test_edges(1025) != NJS_OK) {
+        goto failed;
     }
 
-    conf.cluster_size = 2 * njs_pagesize();
-    conf.page_alignment = 128;
-    conf.page_size = 512;
-    conf.min_chunk_size = 16;
+    stage = "alignment";
+    if (njs_mp_test_align() != NJS_OK) {
+        goto failed;
+    }
 
-    stage = "runtime configuration";
-    if (njs_mp_test_churn(&conf, n / 4, n, conf.page_size * 2) != NJS_OK) {
+    stage = "chunks forward";
+    if (njs_mp_test_blocks(n, 1, 256, NJS_MP_TEST_FORWARD) != NJS_OK) {
+        goto failed;
+    }
+
+    stage = "chunks reverse";
+    if (njs_mp_test_blocks(n, 1, 256, NJS_MP_TEST_REVERSE) != NJS_OK) {
+        goto failed;
+    }
+
+    stage = "chunks random";
+    if (njs_mp_test_blocks(n, 1, 256, NJS_MP_TEST_RANDOM) != NJS_OK) {
+        goto failed;
+    }
+
+    stage = "large blocks";
+    if (njs_mp_test_blocks(n, 513, 640, NJS_MP_TEST_RANDOM) != NJS_OK) {
+        goto failed;
+    }
+
+    stage = "mixed blocks";
+    if (njs_mp_test_blocks(n, 1, 2048, NJS_MP_TEST_RANDOM) != NJS_OK) {
+        goto failed;
+    }
+
+    stage = "churn";
+    if (njs_mp_test_churn(n / 4, n, 1024) != NJS_OK) {
         goto failed;
     }
 
@@ -627,9 +558,7 @@ njs_mp_unit_test(njs_uint_t n)
 
 failed:
 
-    njs_printf("mp test failed: %s, cluster %uz, alignment %uz, page %uz, "
-               "chunk %uz\n", stage, conf.cluster_size, conf.page_alignment,
-               conf.page_size, conf.min_chunk_size);
+    njs_printf("mp test failed: %s\n", stage);
 
     return NJS_ERROR;
 }

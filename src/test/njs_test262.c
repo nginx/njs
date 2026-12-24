@@ -2850,7 +2850,7 @@ njs_test262_run_variant(njs_test262_t *ctx, njs_test262_variant_t *variant,
 
     start = njs_test262_now();
 
-    pool = njs_mp_fast_create(2 * njs_pagesize(), 128, 512, 16);
+    pool = njs_mp_create();
     if (pool == NULL) {
         return njs_test262_error(ctx, "memory allocation failed");
     }
@@ -3416,7 +3416,7 @@ njs_test262_select(njs_test262_t *ctx)
     files = ctx->files->start;
 
     for (i = 0; i < ctx->files->items; i++) {
-        pool = njs_mp_fast_create(2 * njs_pagesize(), 128, 512, 16);
+        pool = njs_mp_create();
         if (pool == NULL) {
             return njs_test262_error(ctx, "memory allocation failed");
         }
@@ -4826,7 +4826,7 @@ njs_test262_options(njs_test262_t *ctx, int argc, char **argv,
 static njs_int_t
 njs_test262_init(njs_test262_t *ctx)
 {
-    ctx->pool = njs_mp_fast_create(2 * njs_pagesize(), 128, 512, 16);
+    ctx->pool = njs_mp_create();
     if (ctx->pool == NULL) {
         return NJS_ERROR;
     }
@@ -5610,7 +5610,7 @@ njs_test262_test_meta(njs_test262_t *ctx)
     };
 
     for (i = 0; i < njs_nitems(cases); i++) {
-        pool = njs_mp_fast_create(2 * njs_pagesize(), 128, 512, 16);
+        pool = njs_mp_create();
         if (pool == NULL) {
             njs_test262_failure("meta: memory allocation failed");
             return;

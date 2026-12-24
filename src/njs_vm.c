@@ -36,7 +36,7 @@ njs_vm_create(njs_vm_opt_t *options)
     njs_uint_t    i;
     njs_module_t  **addons;
 
-    mp = njs_mp_fast_create(2 * njs_pagesize(), 128, 512, 16);
+    mp = njs_mp_create();
     if (njs_slow_path(mp == NULL)) {
         return NULL;
     }
@@ -426,7 +426,7 @@ njs_vm_clone(njs_vm_t *vm, njs_external_ptr_t external)
         return NULL;
     }
 
-    nmp = njs_mp_fast_create(2 * njs_pagesize(), 128, 512, 16);
+    nmp = njs_mp_create();
     if (njs_slow_path(nmp == NULL)) {
         return NULL;
     }

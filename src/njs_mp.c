@@ -154,38 +154,19 @@ static const char *njs_mp_chunk_free(njs_mp_t *mp, njs_mp_block_t *cluster,
     u_char *p);
 
 
+static njs_mp_t *
+njs_mp_fast_create(size_t cluster_size, size_t page_alignment, size_t page_size,
+    size_t min_chunk_size);
+
+
 njs_mp_t *
-njs_mp_create(size_t cluster_size, size_t page_alignment, size_t page_size,
-    size_t min_chunk_size)
+njs_mp_create(void)
 {
-    /* Alignment and sizes must be a power of 2. */
-
-    if (njs_slow_path(!njs_is_power_of_two(page_alignment)
-                     || !njs_is_power_of_two(page_size)
-                     || !njs_is_power_of_two(min_chunk_size)))
-    {
-        return NULL;
-    }
-
-    page_alignment = njs_max(page_alignment, NJS_MAX_ALIGNMENT);
-
-    if (njs_slow_path(page_size < 64
-                     || page_size < page_alignment
-                     || page_size < min_chunk_size
-                     || min_chunk_size * 32 < page_size
-                     || cluster_size < page_size
-                     || cluster_size / page_size > 256
-                     || cluster_size % page_size != 0))
-    {
-        return NULL;
-    }
-
-    return njs_mp_fast_create(cluster_size, page_alignment, page_size,
-                              min_chunk_size);
+    return njs_mp_fast_create(2 * njs_pagesize(), 128, 512, 16);
 }
 
 
-njs_mp_t *
+static njs_mp_t *
 njs_mp_fast_create(size_t cluster_size, size_t page_alignment, size_t page_size,
     size_t min_chunk_size)
 {

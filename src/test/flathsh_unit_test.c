@@ -128,13 +128,7 @@ flathsh_unit_test(njs_uint_t n)
     njs_flathsh_t       lh;
     njs_flathsh_each_t  lhe;
 
-    const size_t       min_chunk_size = 32;
-    const size_t       page_size = 1024;
-    const size_t       page_alignment = 128;
-    const size_t       cluster_size = 4096;
-
-    pool = njs_mp_create(cluster_size, page_alignment, page_size,
-                         min_chunk_size);
+    pool = njs_mp_create();
     if (pool == NULL) {
         return NJS_ERROR;
     }

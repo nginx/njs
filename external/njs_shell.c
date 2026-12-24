@@ -3242,7 +3242,7 @@ njs_create_engine(njs_opts_t *opts)
     njs_int_t     ret;
     njs_engine_t  *engine;
 
-    mp = njs_mp_fast_create(2 * njs_pagesize(), 128, 512, 16);
+    mp = njs_mp_create();
     if (njs_slow_path(mp == NULL)) {
         return NULL;
     }

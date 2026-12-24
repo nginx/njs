@@ -531,7 +531,7 @@ ngx_create_engine(ngx_engine_opts_t *opts)
     ngx_int_t      rc;
     ngx_engine_t  *engine;
 
-    mp = njs_mp_fast_create(2 * getpagesize(), 128, 512, 16);
+    mp = njs_mp_create();
     if (mp == NULL) {
         return NULL;
     }
@@ -1117,7 +1117,7 @@ ngx_qjs_clone(ngx_js_ctx_t *ctx, ngx_js_loc_conf_t *cf, void *external)
     ngx_engine_t         *engine;
     ngx_js_code_entry_t  *pc;
 
-    mp = njs_mp_fast_create(2 * getpagesize(), 128, 512, 16);
+    mp = njs_mp_create();
     if (mp == NULL) {
         return NULL;
     }
