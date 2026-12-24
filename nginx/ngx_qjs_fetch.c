@@ -292,6 +292,11 @@ ngx_qjs_ext_fetch(JSContext *cx, JSValueConst this_val, int argc,
                                     "during module initialization");
     }
 
+    if (ctx->balancer != NULL) {
+        return JS_ThrowTypeError(cx, "async operations are not allowed "
+                                    "in balancer");
+    }
+
     c = ngx_qjs_external_connection(cx, external);
     pool = ngx_qjs_external_pool(cx, external);
 

@@ -2005,6 +2005,11 @@ ngx_qjs_ext_set_timeout(JSContext *cx, JSValueConst this_val, int argc,
                                     "during module initialization");
     }
 
+    if (ctx->balancer != NULL) {
+        return JS_ThrowTypeError(cx, "async operations are not allowed "
+                                    "in balancer");
+    }
+
     if (!JS_IsFunction(cx, argv[0])) {
         return JS_ThrowTypeError(cx, "first arg must be a function");
     }
@@ -3470,6 +3475,11 @@ njs_set_timer(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
     if (ctx->engine == NULL) {
         njs_vm_type_error(vm, "async operations are not allowed "
                              "during module initialization");
+        return NJS_ERROR;
+    }
+
+    if (ctx->balancer != NULL) {
+        njs_vm_type_error(vm, "async operations are not allowed in balancer");
         return NJS_ERROR;
     }
 

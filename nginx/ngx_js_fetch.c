@@ -533,6 +533,11 @@ ngx_js_ext_fetch(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
         return NJS_ERROR;
     }
 
+    if (jsctx->balancer != NULL) {
+        njs_vm_type_error(vm, "async operations are not allowed in balancer");
+        return NJS_ERROR;
+    }
+
     c = ngx_external_connection(vm, external);
     pool = ngx_external_pool(vm, external);
 
