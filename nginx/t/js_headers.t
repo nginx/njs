@@ -185,6 +185,10 @@ http {
 
             js_content test.subrequest;
         }
+
+        location /hdr_in_forward {
+            js_content test.hdr_in_forward;
+        }
     }
 }
 
@@ -523,6 +527,11 @@ $t->write_file('test.js', <<EOF);
         r.finish();
     }
 
+    function hdr_in_forward(r) {
+        let h = new Headers(r.headersIn);
+        r.return(200, h.getAll('x-probe').length);
+    }
+
     export default {njs:test_njs, content_length, content_length_arr,
                     content_length_keys, content_length_error,
                     content_type, content_type_arr,
@@ -531,13 +540,14 @@ $t->write_file('test.js', <<EOF);
                     hdr_out, raw_hdr_out, hdr_out_array, hdr_out_single,
                     hdr_out_invalid, hdr_out_valid,
                     hdr_out_set_cookie, ihdr_out, hdr_out_special_set,
-                    copy_subrequest_hdrs, subrequest, date, last_modified,
+                    copy_subrequest_hdrs, subrequest, hdr_in_forward,
+                    date, last_modified,
                     location, location_sr, server, in_lowkey};
 
 
 EOF
 
-$t->try_run('no njs')->plan(62);
+$t->try_run('no njs')->plan(64);
 
 ###############################################################################
 
@@ -700,6 +710,23 @@ like(http(
 
 like(http_get('/hdr_sorted_keys?dup=1'), qr/^Content-Type,X-Probe$/m,
 	'r.headersOut duplicate keys');
+
+like(http(
+	'GET /hdr_sorted_keys?in=1 HTTP/1.0' . CRLF
+	. 'X-Probe: one' . CRLF
+	. 'x-probe: two' . CRLF
+	. 'Cookie: foo1' . CRLF
+	. 'cookie: foo2' . CRLF
+	. 'x-lower: val' . CRLF
+	. 'Host: localhost' . CRLF . CRLF
+), qr/^Cookie,Host,X-Probe,x-lower$/m, 'r.headersIn mixed case keys');
+
+like(http(
+	'GET /hdr_in_forward HTTP/1.0' . CRLF
+	. 'X-Probe: a' . CRLF
+	. 'x-probe: b' . CRLF
+	. 'Host: localhost' . CRLF . CRLF
+), qr/^1$/m, 'r.headersIn forward mixed case');
 
 TODO: {
 local $TODO = 'not yet' unless has_version('0.7.6');
