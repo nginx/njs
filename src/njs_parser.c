@@ -551,7 +551,7 @@ njs_parser_init(njs_vm_t *vm, njs_parser_t *parser, njs_parser_scope_t *scope,
     parser->persistent_scope = scope;
     parser->persistent_global = persistent_global;
 
-    parser->mem_pool = njs_mp_fast_create(2 * njs_pagesize(), 128, 512, 16);
+    parser->mem_pool = njs_mp_create();
     if (njs_slow_path(parser->mem_pool == NULL)) {
         njs_memory_error(vm);
         return NJS_ERROR;
