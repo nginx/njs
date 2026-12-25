@@ -21984,6 +21984,12 @@ static njs_unit_test_t  njs_denormals_test[] =
     { njs_str("Number.MAX_VALUE.toString(2) === ('1'.repeat(53) + '0'.repeat(971))"),
       njs_str("true") },
 
+    { njs_str("Number.MIN_VALUE"),
+      njs_str("5e-324") },
+
+    { njs_str("Number.MIN_VALUE === 5e-324"),
+      njs_str("true") },
+
     { njs_str("Number('2.2250738585072014E-323')"),
       njs_str("2.5e-323") },
 
@@ -22002,7 +22008,7 @@ static njs_unit_test_t  njs_denormals_test[] =
     { njs_str("var zeros = count => '0'.repeat(count);"
               "["
               "  [1.8858070859709815e-308, `0.${zeros(1022)}1101100011110111011100000100011001111101110001010111`],"
-              "  [Number.MIN_VALUE, `0.${zeros(1021)}1`],"
+              "  [Number.MIN_VALUE, `0.${zeros(1073)}1`],"
               "  [-5.06631661953108e-309, `-0.${zeros(1024)}11101001001010000001101111010101011111111011010111`],"
               "  [6.22574126804e-313, `0.${zeros(1037)}11101010101101100111000110100111001`],"
               "  [-4e-323, `-0.${zeros(1070)}1`],"

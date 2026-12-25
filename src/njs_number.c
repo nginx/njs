@@ -338,7 +338,7 @@ static const njs_object_prop_init_t  njs_number_constructor_properties[] =
                            njs_value(NJS_NUMBER, 1, DBL_MAX), 0),
 
     NJS_DECLARE_PROP_VALUE(STRING_MIN_VALUE,
-                           njs_value(NJS_NUMBER, 1, DBL_MIN), 0),
+                           njs_value(NJS_NUMBER, 1, 5e-324), 0),
 
     NJS_DECLARE_PROP_VALUE(STRING_NaN, njs_value(NJS_NUMBER, 0, NAN), 0),
 
