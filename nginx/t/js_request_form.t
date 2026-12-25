@@ -227,7 +227,7 @@ $t->write_file('test.js', <<'EOF');
                      content_form_no_options };
 EOF
 
-$t->try_run('no readRequestForm')->plan(60);
+$t->try_run('no readRequestForm')->plan(63);
 
 ###############################################################################
 
@@ -331,6 +331,39 @@ like(http_post_form('/content_form',
     multipart_form({ name => 'empty', value => '' })),
     qr/200.*null\|\|false\|false\|false\|\|empty=$/s,
     'empty multipart text field is preserved');
+
+like(http_post_form('/content_form',
+    ['multipart/form-data; boundary=X',
+     '--X' . CRLF
+     . 'Content-Disposition: form-data; name="a"' . CRLF . CRLF
+     . '--X' . CRLF
+     . 'Content-Disposition: form-data; name="b"' . CRLF . CRLF
+     . 'v' . CRLF
+     . '--X--']),
+    qr/200.*\|\|true\|false\|false\|\|a=&b=v$/s,
+    'empty multipart part without a body CRLF keeps the next part');
+
+like(http_post_form('/content_form',
+    ['multipart/form-data; boundary=X',
+     '--X' . CRLF
+     . 'Content-Disposition: form-data; name="a"' . CRLF . CRLF
+     . '--X' . CRLF
+     . 'Content-Disposition: form-data; name="upload"; '
+     . 'filename="u.txt"' . CRLF . CRLF
+     . 'DATA' . CRLF
+     . '--X--']),
+    qr{200.*\|\|true\|true\|true\|
+       get:u.txt;all:u.txt;each:upload:u.txt\|
+       a=&upload=\[file:u.txt\]$}sx,
+    'empty multipart part without a body CRLF keeps the next file');
+
+like(http_post_form('/content_form',
+    ['multipart/form-data; boundary=X',
+     '--X' . CRLF
+     . 'Content-Disposition: form-data; name="a"' . CRLF . CRLF
+     . '--X--']),
+    qr/200.*\|\|true\|false\|false\|\|a=$/s,
+    'trailing empty multipart part without a body CRLF is accepted');
 
 like(http_post_form('/content_form',
     ['multipart/form-data; boundary=X', '--X--']),
