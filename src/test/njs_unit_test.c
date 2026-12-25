@@ -17960,6 +17960,27 @@ static njs_unit_test_t  njs_test[] =
     { njs_str("Date.parse('2011-06-24T06:01:02Z')"),
       njs_str("1308895262000") },
 
+    { njs_str("Date.parse('2011-06-24T06:01:02+00:00')"),
+      njs_str("1308895262000") },
+
+    { njs_str("Date.parse('2011-06-24T06:01:02-00:00')"),
+      njs_str("1308895262000") },
+
+    { njs_str("Date.parse('2011-06-24T06:01:02+0000')"),
+      njs_str("1308895262000") },
+
+    { njs_str("Date.parse('2011-06-24T06:01:02+23:59')"),
+      njs_str("1308808922000") },
+
+    { njs_str("Date.parse('2011-06-24T06:01:02-23:59')"),
+      njs_str("1308981602000") },
+
+    { njs_str("Date.parse('2011-06-24T06:01:02-06:00')"),
+      njs_str("1308916862000") },
+
+    { njs_str("Date.parse('2011-06-24T06:01:02+23:60')"),
+      njs_str("NaN") },
+
     { njs_str("Date.parse('2011-06-24T06:01:02.Z')"),
       njs_str("NaN") },
 
