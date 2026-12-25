@@ -300,6 +300,16 @@ let c14n_tsuite = {
           },
           buffer: false,
           expected: 'n0 n1' },
+        { call: (doc) => {
+            try {
+                xml.exclusiveC14n(doc.pdu.elem1, null, false, 'n0\0n1');
+            } catch (e) {
+                return e.message;
+            }
+            return 'missing exception';
+          },
+          buffer: false,
+          expected: '"prefixes" argument contains NUL' },
         { doc: `<note><to a="foo" b="bar">Tove</to><from>Jani</from></note>`,
           call: (doc) => xml.c14n(doc.note),
           expected: `<note><to a="foo" b="bar">Tove</to><from>Jani</from></note>` },
@@ -632,6 +642,42 @@ let modify_tsuite = {
             return xml.serializeToString(doc.note.to);
           },
           exception: 'TypeError: attribute name "<" is not valid' },
+        { get: (doc) => {
+            try {
+                doc.note.to.setAttribute('a\0b', 'foo');
+            } catch (e) {
+                return e.message;
+            }
+            return 'missing exception';
+          },
+          expected: 'attribute name contains NUL' },
+        { get: (doc) => {
+            try {
+                doc.note.to['$attr$aa\0b'] = 'foo';
+            } catch (e) {
+                return e.message;
+            }
+            return 'missing exception';
+          },
+          expected: 'attribute name contains NUL' },
+        { get: (doc) => {
+            try {
+                doc.note.to.setAttribute('aaa', 'foo\0bar');
+            } catch (e) {
+                return e.message;
+            }
+            return 'missing exception';
+          },
+          expected: 'setval contains NUL' },
+        { get: (doc) => {
+            try {
+                doc.note.to.removeAttribute('a\0b');
+            } catch (e) {
+                return e.message;
+            }
+            return 'missing exception';
+          },
+          expected: 'attribute name contains NUL' },
         { get: (doc) => {
             let doc2 = xml.parse(`<n0:pdu xmlns:n0=\"http://a\"></n0:pdu>`);
             doc.note.addChild(doc2);

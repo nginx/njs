@@ -1194,6 +1194,11 @@ njs_xml_node_attr_handler(njs_vm_t *vm, xmlNode *current, njs_str_t *name,
         return NJS_ERROR;
     }
 
+    if (njs_slow_path(memchr(name->start, '\0', name->length) != NULL)) {
+        njs_vm_type_error(vm, "attribute name contains NUL");
+        return NJS_ERROR;
+    }
+
     name_c = njs_xml_string_to_c_string(vm, name, &name_buf[0],
                                         sizeof(name_buf));
     if (njs_slow_path(name_c == NULL)) {
@@ -1226,6 +1231,11 @@ njs_xml_node_attr_handler(njs_vm_t *vm, xmlNode *current, njs_str_t *name,
     }
 
     njs_value_string_get(vm, setval, &str);
+
+    if (njs_slow_path(memchr(str.start, '\0', str.length) != NULL)) {
+        njs_vm_type_error(vm, "setval contains NUL");
+        return NJS_ERROR;
+    }
 
     value = njs_xml_string_to_c_string(vm, &str, &value_buf[0],
                                        sizeof(value_buf));
@@ -2034,6 +2044,11 @@ njs_xml_ext_canonicalization(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
 
         ret = njs_vm_value_string(vm, &string, prefixes);
         if (njs_slow_path(ret != NJS_OK)) {
+            return NJS_ERROR;
+        }
+
+        if (njs_slow_path(memchr(string.start, '\0', string.length) != NULL)) {
+            njs_vm_type_error(vm, "\"prefixes\" argument contains NUL");
             return NJS_ERROR;
         }
 
