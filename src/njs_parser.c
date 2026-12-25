@@ -8874,7 +8874,13 @@ njs_parser_escape_string_calc_length(njs_parser_t *parser,
 
                 src++;
                 hex_length = 0;
-                hex_end = (end - src > 7) ? src + 7 : end;
+                ptr = src;
+
+                while (src < end && *src == '0') {
+                    src++;
+                }
+
+                hex_end = (end - src > 6) ? src + 6 : end;
 
                 goto hex;
 
@@ -8924,6 +8930,7 @@ njs_parser_escape_string_calc_length(njs_parser_t *parser,
     hex_length:
 
         hex_end = src + hex_length;
+        ptr = src;
 
         if (njs_slow_path(hex_end > end)) {
             goto invalid;
@@ -8931,7 +8938,6 @@ njs_parser_escape_string_calc_length(njs_parser_t *parser,
 
     hex:
 
-        ptr = src;
         cp = njs_number_hex_parse(&src, hex_end, 0);
 
         if (hex_length != 0) {
@@ -8940,11 +8946,15 @@ njs_parser_escape_string_calc_length(njs_parser_t *parser,
             }
 
         } else {
-            if (src == ptr || (src - ptr) > 6) {
+            if (src == ptr) {
                 goto invalid;
             }
 
             if (src == end || *src++ != '}') {
+                goto invalid;
+            }
+
+            if (cp > NJS_UNICODE_MAX_CODEPOINT) {
                 goto invalid;
             }
         }
