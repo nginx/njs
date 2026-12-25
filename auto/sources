@@ -54,6 +54,7 @@ QJS_LIB_SRCS=" \
 "
 
 NJS_LIB_TEST_SRCS=" \
+   src/test/arr_unit_test.c \
    src/test/flathsh_unit_test.c \
    src/test/mp_unit_test.c \
    src/test/random_unit_test.c \

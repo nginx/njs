@@ -324,12 +324,14 @@ njs_fuzzer: $NJS_BUILD_DIR/njs_auto_config.h \\
 	$NJS_BUILD_DIR/njs_process_script_fuzzer
 
 lib_test: $NJS_BUILD_DIR/njs_auto_config.h \\
+	$NJS_BUILD_DIR/arr_unit_test \\
 	$NJS_BUILD_DIR/random_unit_test \\
 	$NJS_BUILD_DIR/rbtree_unit_test \\
 	$NJS_BUILD_DIR/mp_unit_test \\
 	$NJS_BUILD_DIR/flathsh_unit_test \\
 	$NJS_BUILD_DIR/unicode_unit_test
 
+	$NJS_BUILD_DIR/arr_unit_test
 	$NJS_BUILD_DIR/random_unit_test
 	$NJS_BUILD_DIR/rbtree_unit_test
 	$NJS_BUILD_DIR/mp_unit_test

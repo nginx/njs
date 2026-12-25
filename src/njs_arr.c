@@ -8,12 +8,26 @@
 #include <njs_main.h>
 
 
+static void *
+njs_arr_alloc(njs_mp_t *mp, size_t header, njs_uint_t n, size_t item_size)
+{
+    if (njs_slow_path(n > UINT32_MAX
+                      || (item_size != 0
+                          && n > (SIZE_MAX - header) / item_size)))
+    {
+        return NULL;
+    }
+
+    return njs_mp_alloc(mp, header + n * item_size);
+}
+
+
 njs_arr_t *
 njs_arr_create(njs_mp_t *mp, njs_uint_t n, size_t size)
 {
     njs_arr_t  *arr;
 
-    arr = njs_mp_alloc(mp, sizeof(njs_arr_t) + n * size);
+    arr = njs_arr_alloc(mp, sizeof(njs_arr_t), n, size);
     if (njs_slow_path(arr == NULL)) {
         return NULL;
     }
@@ -46,7 +60,7 @@ njs_arr_init(njs_mp_t *mp, njs_arr_t *arr, void *start, njs_uint_t n,
         arr->separate = 1;
         arr->items = 0;
 
-        arr->start = njs_mp_alloc(mp, n * size);
+        arr->start = njs_arr_alloc(mp, 0, n, size);
     }
 
     return arr->start;
@@ -81,8 +95,12 @@ njs_arr_add(njs_arr_t *arr)
 void *
 njs_arr_add_multiple(njs_arr_t *arr, njs_uint_t items)
 {
-    void      *item, *start, *old;
-    uint32_t  n;
+    void        *item, *start, *old;
+    njs_uint_t  n;
+
+    if (njs_slow_path(items > UINT32_MAX - arr->items)) {
+        return NULL;
+    }
 
     n = arr->available;
     items += arr->items;
@@ -98,11 +116,11 @@ njs_arr_add_multiple(njs_arr_t *arr, njs_uint_t items)
             n += n / 2;
         }
 
-        if (n < items) {
+        if (n < items || n > UINT32_MAX) {
             n = items;
         }
 
-        start = njs_mp_alloc(arr->mem_pool, n * arr->item_size);
+        start = njs_arr_alloc(arr->mem_pool, 0, n, arr->item_size);
         if (njs_slow_path(start == NULL)) {
             return NULL;
         }
@@ -111,7 +129,7 @@ njs_arr_add_multiple(njs_arr_t *arr, njs_uint_t items)
         old = arr->start;
         arr->start = start;
 
-        memcpy(start, old, arr->items * arr->item_size);
+        memcpy(start, old, (size_t) arr->items * arr->item_size);
 
         if (arr->separate == 0) {
             arr->separate = 1;
@@ -121,7 +139,7 @@ njs_arr_add_multiple(njs_arr_t *arr, njs_uint_t items)
         }
     }
 
-    item = (char *) arr->start + arr->items * arr->item_size;
+    item = (char *) arr->start + (size_t) arr->items * arr->item_size;
 
     arr->items = items;
 
@@ -147,8 +165,8 @@ njs_arr_zero_add(njs_arr_t *arr)
 void
 njs_arr_remove(njs_arr_t *arr, void *item)
 {
-    u_char    *next, *last, *end;
-    uint32_t  item_size;
+    size_t  item_size;
+    u_char  *next, *last, *end;
 
     item_size = arr->item_size;
     end = (u_char *) arr->start + item_size * arr->items;
