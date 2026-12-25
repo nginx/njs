@@ -36,13 +36,13 @@ NJS_EXPORT void njs_arr_remove(njs_arr_t *arr, void *item);
 
 
 #define njs_arr_item(arr, i)                                                \
-    ((void *) ((char *) (arr)->start + (arr)->item_size * (i)))
+    ((void *) ((char *) (arr)->start + (size_t) (arr)->item_size * (i)))
 
 
 #define njs_arr_last(arr)                                                   \
     ((void *)                                                               \
         ((char *) (arr)->start                                              \
-                      + (arr)->item_size * ((arr)->items - 1)))
+                      + (size_t) (arr)->item_size * ((arr)->items - 1)))
 
 
 #define njs_arr_reset(arr)                                                  \
@@ -57,7 +57,7 @@ njs_inline void *
 njs_arr_remove_last(njs_arr_t *arr)
 {
     arr->items--;
-    return (char *) arr->start + arr->item_size * arr->items;
+    return (char *) arr->start + (size_t) arr->item_size * arr->items;
 }
 
 
