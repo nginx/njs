@@ -8862,6 +8862,27 @@ static njs_unit_test_t  njs_test[] =
     { njs_str("`\\u{11111111111111110`"),
       njs_str("SyntaxError: Invalid Unicode code point \"\\u{11111111111111110\"") },
 
+    { njs_str("'\\u{000FFFF}'.charCodeAt(0)"),
+      njs_str("65535") },
+
+    { njs_str("'\\u{0000000000000000041}'"),
+      njs_str("A") },
+
+    { njs_str("'\\u{0000000}'.charCodeAt(0)"),
+      njs_str("0") },
+
+    { njs_str("'\\u{000110000}'"),
+      njs_str("SyntaxError: Invalid Unicode code point \"\\u{000110000}\"") },
+
+    { njs_str("'\\u{000011111111111111110}'"),
+      njs_str("SyntaxError: Invalid Unicode code point \"\\u{000011111111111111110}\"") },
+
+    { njs_str("'\\u{000000g}'"),
+      njs_str("SyntaxError: Invalid Unicode code point \"\\u{000000g}\"") },
+
+    { njs_str("'\\u{000000'"),
+      njs_str("SyntaxError: Invalid Unicode code point \"\\u{000000\"") },
+
     { njs_str("'\\x61'"),
       njs_str("a") },
 
