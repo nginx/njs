@@ -669,33 +669,35 @@ njs_date_string_parse(njs_vm_t *vm, njs_value_t *date)
             goto done;
         }
 
-        if (njs_slow_path(p > end || *p != '.')) {
+        if (njs_slow_path(p > end)) {
             return NAN;
         }
 
-        p++;
+        if (*p == '.') {
+            p++;
 
-        for (ms_length = 0; p + ms_length < end; ms_length++) {
-            if (p[ms_length] < '0' || p[ms_length] > '9') {
-                break;
+            for (ms_length = 0; p + ms_length < end; ms_length++) {
+                if (p[ms_length] < '0' || p[ms_length] > '9') {
+                    break;
+                }
             }
+
+            if (njs_slow_path(njs_date_number_parse(&tm[NJS_DATE_MSEC], p, end,
+                                                    njs_min(ms_length, 3))
+                              == NULL))
+            {
+                return NAN;
+            }
+
+            if (ms_length == 1) {
+                tm[NJS_DATE_MSEC] *= 100;
+
+            } else if (ms_length == 2) {
+                tm[NJS_DATE_MSEC] *= 10;
+            }
+
+            p += ms_length;
         }
-
-        if (njs_slow_path(njs_date_number_parse(&tm[NJS_DATE_MSEC], p, end,
-                                                njs_min(ms_length, 3))
-                          == NULL))
-        {
-            return NAN;
-        }
-
-        if (ms_length == 1) {
-            tm[NJS_DATE_MSEC] *= 100;
-
-        } else if (ms_length == 2) {
-            tm[NJS_DATE_MSEC] *= 10;
-        }
-
-        p += ms_length;
 
         if (p < end) {
             utc_off = njs_date_utc_offset_parse(p, end);
