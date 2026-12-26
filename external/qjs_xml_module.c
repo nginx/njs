@@ -372,6 +372,12 @@ qjs_xml_canonicalization(JSContext *cx, JSValueConst this_val, int argc,
             goto fail;
         }
 
+        if (memchr(pref.start, '\0', pref.length) != NULL) {
+            JS_FreeCString(cx, (char *) pref.start);
+            JS_ThrowTypeError(cx, "\"prefixes\" argument contains NUL");
+            goto fail;
+        }
+
         prefix_list = qjs_xml_parse_ns_list(cx, &pref);
 
         JS_FreeCString(cx, (char *) pref.start);
@@ -753,6 +759,7 @@ static int
 qjs_xml_node_attr_modify(JSContext *cx, JSValue current, const u_char *name,
     JSValue setval)
 {
+    size_t          length;
     xmlAttr         *attr;
     const u_char    *value;
     qjs_xml_node_t  *node;
@@ -787,8 +794,14 @@ qjs_xml_node_attr_modify(JSContext *cx, JSValue current, const u_char *name,
         return -1;
     }
 
-    value = (const u_char *) JS_ToCString(cx, setval);
+    value = (const u_char *) JS_ToCStringLen(cx, &length, setval);
     if (value == NULL) {
+        return -1;
+    }
+
+    if (memchr(value, '\0', length) != NULL) {
+        JS_FreeCString(cx, (char *) value);
+        JS_ThrowTypeError(cx, "setval contains NUL");
         return -1;
     }
 
@@ -1098,12 +1111,11 @@ qjs_xml_node_get_own_property(JSContext *cx, JSPropertyDescriptor *pdesc,
         return -1;
     }
 
-    name.start = (u_char *) JS_AtomToCString(cx, prop);
+    name.start = (u_char *) JS_AtomToCStringLen(cx, &name.length, prop);
     if (name.start == NULL) {
         return -1;
     }
 
-    name.length = njs_strlen(name.start);
     node = current->node;
 
     if (name.length > 1 && name.start[0] == '$') {
@@ -1443,18 +1455,23 @@ qjs_xml_node_property_modify(JSContext *cx, JSValueConst obj, JSAtom atom,
     int        rc;
     njs_str_t  name, nm;
 
-    name.start = (u_char *) JS_AtomToCString(cx, atom);
+    name.start = (u_char *) JS_AtomToCStringLen(cx, &name.length, atom);
     if (name.start == NULL) {
         return -1;
     }
-
-    name.length = njs_strlen(name.start);
 
     if (name.length > 1 && name.start[0] == '$') {
         if (name.length > njs_length("$attr$")
             && njs_strncmp(&name.start[1], "attr$", njs_length("attr$")) == 0)
         {
             nm.start = name.start + njs_length("$attr$");
+            nm.length = name.length - njs_length("$attr$");
+
+            if (memchr(nm.start, '\0', nm.length) != NULL) {
+                JS_FreeCString(cx, (char *) name.start);
+                JS_ThrowTypeError(cx, "attribute name contains NUL");
+                return -1;
+            }
 
             rc = qjs_xml_node_attr_modify(cx, obj, nm.start, value);
 
@@ -1656,12 +1673,10 @@ qjs_xml_node_remove_children(JSContext *cx, JSValueConst this_val,
             return JS_EXCEPTION;
         }
 
-        name.start = (u_char *) JS_ToCString(cx, argv[0]);
+        name.start = (u_char *) JS_ToCStringLen(cx, &name.length, argv[0]);
         if (name.start == NULL) {
             return JS_EXCEPTION;
         }
-
-        name.length = njs_strlen(name.start);
 
     } else {
         name.start = NULL;
@@ -1686,6 +1701,7 @@ static JSValue
 qjs_xml_node_set_attribute(JSContext *cx, JSValueConst this_val,
     int argc, JSValueConst *argv)
 {
+    size_t         length;
     const u_char  *name;
 
     if (!JS_IsString(argv[0])) {
@@ -1693,7 +1709,16 @@ qjs_xml_node_set_attribute(JSContext *cx, JSValueConst this_val,
         return JS_EXCEPTION;
     }
 
-    name = (const u_char *) JS_ToCString(cx, argv[0]);
+    name = (const u_char *) JS_ToCStringLen(cx, &length, argv[0]);
+    if (name == NULL) {
+        return JS_EXCEPTION;
+    }
+
+    if (memchr(name, '\0', length) != NULL) {
+        JS_FreeCString(cx, (char *) name);
+        JS_ThrowTypeError(cx, "attribute name contains NUL");
+        return JS_EXCEPTION;
+    }
 
     if (qjs_xml_node_attr_modify(cx, this_val, name, argv[1]) < 0) {
         JS_FreeCString(cx, (char *) name);
@@ -1710,6 +1735,7 @@ static JSValue
 qjs_xml_node_remove_attribute(JSContext *cx, JSValueConst this_val,
     int argc, JSValueConst *argv)
 {
+    size_t         length;
     const u_char  *name;
 
     if (!JS_IsString(argv[0])) {
@@ -1717,7 +1743,16 @@ qjs_xml_node_remove_attribute(JSContext *cx, JSValueConst this_val,
         return JS_EXCEPTION;
     }
 
-    name = (const u_char *) JS_ToCString(cx, argv[0]);
+    name = (const u_char *) JS_ToCStringLen(cx, &length, argv[0]);
+    if (name == NULL) {
+        return JS_EXCEPTION;
+    }
+
+    if (memchr(name, '\0', length) != NULL) {
+        JS_FreeCString(cx, (char *) name);
+        JS_ThrowTypeError(cx, "attribute name contains NUL");
+        return JS_EXCEPTION;
+    }
 
     if (qjs_xml_node_attr_modify(cx, this_val, name, JS_UNDEFINED) < 0) {
         JS_FreeCString(cx, (char *) name);
