@@ -122,8 +122,6 @@ njs_object_type_t njs_function_object_type(njs_vm_t *vm,
     njs_function_t *function);
 njs_int_t njs_function_capture_closure(njs_vm_t *vm, njs_function_t *function,
      njs_function_lambda_t *lambda);
-njs_int_t njs_function_capture_global_closures(njs_vm_t *vm,
-    njs_function_t *function);
 njs_int_t njs_function_frame_invoke(njs_vm_t *vm, njs_value_t *retval);
 
 
@@ -136,6 +134,7 @@ njs_function_lambda_alloc(njs_vm_t *vm, uint8_t ctor)
 
     if (njs_fast_path(lambda != NULL)) {
         lambda->ctor = ctor;
+        njs_atom_to_value(vm, &lambda->name, NJS_ATOM_STRING_empty);
     }
 
     return lambda;

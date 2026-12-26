@@ -3526,6 +3526,16 @@ static njs_unit_test_t  njs_test[] =
     { njs_str("var s = 'x'; for (let k in {}) {s = 'y'}; s"),
       njs_str("x") },
 
+    { njs_str("const x = 0; for (x in {a: 1}) {}"),
+      njs_str("TypeError: assignment to constant variable") },
+
+    { njs_str("const x = 0; for (x in {}) {} x"),
+      njs_str("0") },
+
+    { njs_str("var o1 = {}, o2 = {}, o = o1;"
+              "for (o[(o = o2, 'k')] in {a: 1}) {} [o1.k, String(o2.k)]"),
+      njs_str("a,undefined") },
+
     { njs_str("var s = '';"
                  "var o = Object.defineProperty({}, 'x', {value:1});"
                  "Object.defineProperty(o, 'y', {value:2, enumerable:true});"
@@ -5069,6 +5079,48 @@ static njs_unit_test_t  njs_test[] =
               "go.x = new Function('go = {}; return 5')();"
               "[gp.x, String(go.x)]"),
       njs_str("5,undefined") },
+
+    { njs_str("var x = 1, o = {valueOf() { x = 100; return 2; }}; [x + o, x]"),
+      njs_str("3,100") },
+
+    { njs_str("var x = 1, o = {valueOf() { x = 100; return 2; }}; x += o; x"),
+      njs_str("3") },
+
+    { njs_str("var x = 1, o = {toString() { x = 100; return 'z'; }}; x + [o]"),
+      njs_str("1z") },
+
+    { njs_str("var x = 1, o = {valueOf() { x = 100; return 2; }};"
+              "var r1 = x - o; x = 1; var r2 = x < o; x = 1; var r3 = x == o;"
+              "[r1, r2, r3]"),
+      njs_str("-1,true,false") },
+
+    { njs_str("var o1 = {x: 1}, o2 = {x: 2}, o = o1;"
+              "var k = {toString() { o = o2; return 'x'; }}; o[k]"),
+      njs_str("1") },
+
+    { njs_str("var o1 = {x: 1}, o2 = {x: 2}, o = o1;"
+              "var k = {toString() { o = o2; return 'x'; }};"
+              "delete o[k]; ['x' in o1, 'x' in o2]"),
+      njs_str("false,true") },
+
+    { njs_str("var o1 = {x: 1}, o2 = {}, o = o2;"
+              "var k = {toString() { o = o1; return 'x'; }}; k in o"),
+      njs_str("false") },
+
+    { njs_str("var o = {}, C = () => {};"
+              "Object.defineProperty(C, 'prototype', {"
+              "    get() { o = 1; return {}; }"
+              "}); o instanceof C"),
+      njs_str("false") },
+
+    { njs_str("var x = 1, o = {get p() { x = 100; return 2; }}; x + o.p"),
+      njs_str("3") },
+
+    { njs_str("var x = 1, o = {get p() { x = 100; return 2; }}; x += o.p; x"),
+      njs_str("3") },
+
+    { njs_str("(function() { var x = 1; return (0, x) + (x = 10); })()"),
+      njs_str("11") },
 
     { njs_str("var a = [ 1, 2, 3 ]; a[-1] = 4; a + a[-1]"),
       njs_str("1,2,34") },
@@ -12877,6 +12929,9 @@ static njs_unit_test_t  njs_test[] =
               "function f() { };"
               "f()"),
       njs_str("undefined") },
+
+    { njs_str("(function f(a, f) { var x = 99; return [a, f, x]; })(10, 20)"),
+      njs_str("10,20,99") },
 
     /* arrow functions. */
 
@@ -21392,6 +21447,34 @@ static njs_unit_test_t  njs_test[] =
               "}"),
       njs_str("ReferenceError: cannot access variable before initialization") },
 
+    { njs_str("var r = [];"
+              "for (var i = 0; i < 2; i++) {"
+              "    try { let x = (i == 0 ? 42 : (x = 1)); r.push(x); }"
+              "    catch (e) { r.push(e.name); }"
+              "} r"),
+      njs_str("42,ReferenceError") },
+
+    { njs_str("{ var f; let f; }"),
+      njs_str("SyntaxError: \"f\" has already been declared") },
+
+    { njs_str("{ { var f; } let f; }"),
+      njs_str("SyntaxError: \"f\" has already been declared") },
+
+    { njs_str("{ { var f; } function f() {} }"),
+      njs_str("SyntaxError: \"f\" has already been declared") },
+
+    { njs_str("(function() { { var f = 1; { let f = 2; } } return f; })()"),
+      njs_str("1") },
+
+    { njs_str("(function() {"
+              "    var out = [];"
+              "    try { throw 'c'; } catch (e) {"
+              "        { var e; out.push(e); e = 'm'; } out.push(e);"
+              "    }"
+              "    out.push(typeof e); return out;"
+              "})()"),
+      njs_str("c,m,undefined") },
+
     { njs_str("let arr = [], res = [];"
               "for (let i = 0, f = function() { return i }; i < 5; i++) {"
               "    arr.push(f);"
@@ -23400,6 +23483,14 @@ static njs_unit_test_t  njs_shell_test[] =
     { njs_str("var o = { toString: function() { return [1] } }" ENTER
               "o.toString()" ENTER),
       njs_str("[\n 1\n]") },
+
+    { njs_str("function g() { return f(); } function f() { return 1; }" ENTER
+              "function f() { return 2; } g()" ENTER),
+      njs_str("2") },
+
+    { njs_str("var f = 1; function g() { return f(); }" ENTER
+              "function f() { return 2; } g()" ENTER),
+      njs_str("2") },
 };
 
 

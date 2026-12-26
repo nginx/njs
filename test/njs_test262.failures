@@ -1118,10 +1118,6 @@ language/arguments-object/func-expr-args-trailing-comma-spread-operator.js	stric
 language/arguments-object/meth-args-trailing-comma-spread-operator.js	strict
 language/arguments-object/unmapped/via-params-dflt.js	strict
 language/arguments-object/unmapped/via-params-dstr.js	strict
-language/block-scope/syntax/redeclaration/inner-block-var-name-redeclaration-attempt-with-async-function.js	strict
-language/block-scope/syntax/redeclaration/inner-block-var-name-redeclaration-attempt-with-function.js	strict
-language/block-scope/syntax/redeclaration/inner-block-var-name-redeclaration-attempt-with-let.js	strict
-language/block-scope/syntax/redeclaration/var-name-redeclaration-attempt-with-let.js	strict
 language/comments/S7.4_A5.js	strict
 language/comments/S7.4_A6.js	strict
 language/comments/hashbang/eval-indirect.js	strict
@@ -1604,7 +1600,6 @@ language/module-code/instn-local-bndng-export-gen.js	module
 language/module-code/instn-local-bndng-export-let.js	module
 language/module-code/instn-local-bndng-export-var.js	module
 language/module-code/instn-local-bndng-for.js	module
-language/module-code/instn-local-bndng-fun.js	module
 language/module-code/instn-local-bndng-gen.js	module
 language/module-code/instn-local-bndng-var.js	module
 language/module-code/instn-named-bndng-cls.js	module
@@ -1811,7 +1806,6 @@ language/statements/return/line-terminators.js	strict
 language/statements/switch/scope-lex-async-generator.js	strict
 language/statements/switch/scope-lex-class.js	strict
 language/statements/switch/scope-lex-generator.js	strict
-language/statements/switch/syntax/redeclaration/var-name-redeclaration-attempt-with-let.js	strict
 language/statements/try/catch-parameter-boundnames-restriction-arguments-eval-throws.js	strict
 language/statements/try/catch-parameter-boundnames-restriction-arguments-negative-early.js	strict
 language/statements/try/catch-parameter-boundnames-restriction-eval-eval-throws.js	strict

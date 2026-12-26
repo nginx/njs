@@ -39,6 +39,7 @@ struct njs_generator_s {
     uint8_t                         runtime;           /* 1 bit */
 
     njs_uint_t                      depth;
+    njs_uint_t                      dest_disable;
 };
 
 

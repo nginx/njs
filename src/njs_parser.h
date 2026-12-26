@@ -14,6 +14,7 @@ struct njs_parser_scope_s {
 
     njs_parser_scope_t              *parent;
     njs_rbtree_t                    variables;
+    njs_rbtree_t                    var_names;
     njs_rbtree_t                    references;
 
     njs_arr_t                       *closures;
@@ -23,7 +24,6 @@ struct njs_parser_scope_s {
 
     njs_scope_t                     type:8;
     uint8_t                         arrow_function;
-    uint8_t                         dest_disable;
     uint8_t                         async;
 };
 
@@ -133,6 +133,7 @@ typedef struct {
 
 typedef struct {
     njs_function_lambda_t           *lambda;
+    njs_parser_node_t               *node;
     njs_index_t                     index;
     njs_bool_t                      async;
 } njs_declaration_t;
