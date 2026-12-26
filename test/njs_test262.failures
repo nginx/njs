@@ -298,7 +298,6 @@ built-ins/JSON/parse/reviver-object-non-configurable-prop-create.js	strict
 built-ins/Math/hypot/Math.hypot_ToNumberErr.js	strict
 built-ins/Math/max/Math.max_each-element-coerced.js	strict
 built-ins/Math/min/Math.min_each-element-coerced.js	strict
-built-ins/Number/MIN_VALUE/value.js	strict
 built-ins/Number/S9.3.1_A3_T1.js	strict
 built-ins/Number/S9.3.1_A3_T2.js	strict
 built-ins/Number/parseFloat.js	strict
