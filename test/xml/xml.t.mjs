@@ -287,6 +287,17 @@ let c14n_tsuite = {
         { call: (doc) => xml.exclusiveC14n(doc.pdu.elem1, null, false,
                                            'a\tn0\r\nb'),
           expected: `<n1:elem1 xmlns:n0="http://a" xmlns:n1="http://b">foo</n1:elem1>` },
+        { skip: () => !has_quickjs(),
+          call: (doc) => {
+            try {
+                xml.exclusiveC14n(doc.pdu.elem1, null, false, 'n0\0n1');
+            } catch (e) {
+                return e.message;
+            }
+            return 'missing exception';
+          },
+          buffer: false,
+          expected: '"prefixes" argument contains NUL' },
         { doc: `<r xmlns="http://d" xmlns:p="http://p"><p:b>x</p:b></r>`,
           call: (doc) => xml.exclusiveC14n(doc.r.b, null, false, '#default'),
           expected: `<p:b xmlns="http://d" xmlns:p="http://p">x</p:b>` },
@@ -970,6 +981,77 @@ let modify_tsuite = {
             return false;
           },
           expected: true },
+        { skip: () => !has_quickjs(),
+          get: (doc) => {
+            try {
+                doc.note.to.setAttribute('a\0b', 'foo');
+            } catch (e) {
+                return e.message;
+            }
+            return 'missing exception';
+          },
+          expected: 'attribute name contains NUL' },
+        { skip: () => !has_quickjs(),
+          get: (doc) => {
+            try {
+                doc.note.to['$attr$aa\0b'] = 'foo';
+            } catch (e) {
+                return e.message;
+            }
+            return 'missing exception';
+          },
+          expected: 'attribute name contains NUL' },
+        { skip: () => !has_quickjs(),
+          get: (doc) => {
+            try {
+                doc.note.to.setAttribute('aaa', 'foo\0bar');
+            } catch (e) {
+                return e.message;
+            }
+            return 'missing exception';
+          },
+          expected: 'setval contains NUL' },
+        { skip: () => !has_quickjs(),
+          get: (doc) => {
+            try {
+                doc.note.to.removeAttribute('a\0b');
+            } catch (e) {
+                return e.message;
+            }
+            return 'missing exception';
+          },
+          expected: 'attribute name contains NUL' },
+        { skip: () => !has_quickjs(),
+          get: (doc) => {
+            try {
+                doc.note.to.removeAttribute('a\0b');
+            } catch (e) {
+                /* NUL is rejected, the attribute stays intact. */
+            }
+
+            return doc.note.to.$attrs.a;
+          },
+          expected: 'foo' },
+        { skip: () => !has_quickjs(),
+          get: (doc) => {
+            delete doc.note['$tag$to\0x'];
+
+            return doc.note.to.$text;
+          },
+          expected: 'Tove' },
+        { skip: () => !has_quickjs(),
+          get: (doc) => {
+            doc.note.removeChildren('to\0x');
+
+            return doc.note.to.$text;
+          },
+          expected: 'Tove' },
+        { skip: () => !has_quickjs(),
+          get: (doc) => doc.note.to['$attr$a\0b'],
+          expected: undefined },
+        { skip: () => !has_quickjs(),
+          get: (doc) => doc.note.to['$text\0x'],
+          expected: undefined },
 ]};
 
 run([
