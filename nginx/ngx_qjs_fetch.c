@@ -1865,30 +1865,63 @@ ngx_qjs_headers_append(JSContext *cx, ngx_js_headers_t *headers,
 }
 
 
-static JSValue
-ngx_qjs_headers_ext_keys(JSContext *cx, JSValue value)
+static int
+ngx_qjs_headers_key_cmp(const void *a, const void *b)
 {
-    int                ret, found;
-    JSValue            keys, key, item, func, retval;
-    uint32_t           length;
-    ngx_str_t          hdr;
-    ngx_uint_t         i, k, n;
-    ngx_list_part_t   *part;
-    ngx_js_tb_elt_t   *h;
-    ngx_js_headers_t  *headers;
+    int               rc;
+    const ngx_str_t  *s1, *s2;
 
-    headers = JS_GetOpaque2(cx, value, NGX_QJS_CLASS_ID_FETCH_HEADERS);
-    if (headers == NULL) {
-        return JS_NULL;
+    s1 = a;
+    s2 = b;
+
+    rc = ngx_memcmp(s1->data, s2->data, ngx_min(s1->len, s2->len));
+    if (rc != 0) {
+        return rc;
     }
 
-    keys = JS_NewArray(cx);
-    if (JS_IsException(keys)) {
-        return JS_EXCEPTION;
+    return (s1->len > s2->len) - (s1->len < s2->len);
+}
+
+
+static ngx_int_t
+ngx_qjs_headers_unique_keys(JSContext *cx, ngx_js_headers_t *headers,
+    ngx_str_t **pkeys, uint32_t *plen)
+{
+    int               ret;
+    u_char           *low;
+    size_t            cap, k;
+    JSAtom            low_key;
+    JSValue           seen;
+    uint32_t          n;
+    ngx_str_t        *keys;
+    ngx_uint_t        i;
+    ngx_list_part_t  *part;
+    ngx_js_tb_elt_t  *h;
+
+    cap = 0;
+
+    for (part = &headers->header_list.part; part != NULL; part = part->next) {
+        cap += part->nelts;
+    }
+
+    if (cap == 0) {
+        *pkeys = NULL;
+        *plen = 0;
+        return NGX_OK;
+    }
+
+    keys = js_malloc(cx, sizeof(ngx_str_t) * cap);
+    if (keys == NULL) {
+        return NGX_ERROR;
+    }
+
+    seen = JS_NewObjectProto(cx, JS_NULL);
+    if (JS_IsException(seen)) {
+        js_free(cx, keys);
+        return NGX_ERROR;
     }
 
     n = 0;
-
     part = &headers->header_list.part;
     h = part->elts;
 
@@ -1908,65 +1941,117 @@ ngx_qjs_headers_ext_keys(JSContext *cx, JSValue value)
             continue;
         }
 
-        if (qjs_array_length(cx, keys, &length)) {
-            goto fail;
-        }
-
-        for (k = 0; k < length; k++) {
-            key = JS_GetPropertyUint32(cx, keys, k);
-            if (JS_IsException(key)) {
-                goto fail;
-            }
-
-            hdr.data = (u_char *) JS_ToCStringLen(cx, &hdr.len, key);
-            JS_FreeValue(cx, key);
-            if (hdr.data == NULL) {
-                goto fail;
-            }
-
-            found = h[i].key.len == hdr.len
-                    && ngx_strncasecmp(h[i].key.data,
-                                       hdr.data, hdr.len) == 0;
-
-            JS_FreeCString(cx, (const char *) hdr.data);
-
-            if (found) {
+        for (k = 0; k < h[i].key.len; k++) {
+            if (h[i].key.data[k] >= 'A' && h[i].key.data[k] <= 'Z') {
                 break;
             }
         }
 
-        if (k == n) {
-            item = JS_NewStringLen(cx, (const char *) h[i].key.data,
+        if (k == h[i].key.len) {
+            low_key = JS_NewAtomLen(cx, (const char *) h[i].key.data,
                                     h[i].key.len);
-            if (JS_IsException(item)) {
+
+        } else {
+            low = js_malloc(cx, h[i].key.len);
+            if (low == NULL) {
                 goto fail;
             }
 
-            ret = JS_DefinePropertyValueUint32(cx, keys, n, item,
-                                               JS_PROP_C_W_E);
+            ngx_strlow(low, h[i].key.data, h[i].key.len);
+            low_key = JS_NewAtomLen(cx, (const char *) low, h[i].key.len);
+            js_free(cx, low);
+        }
+
+        if (low_key == JS_ATOM_NULL) {
+            goto fail;
+        }
+
+        ret = JS_GetOwnProperty(cx, NULL, seen, low_key);
+        if (ret != 0) {
+            JS_FreeAtom(cx, low_key);
             if (ret < 0) {
                 goto fail;
             }
 
-            n++;
+            continue;
         }
+
+        if (JS_DefinePropertyValue(cx, seen, low_key, JS_UNDEFINED, 0) < 0) {
+            JS_FreeAtom(cx, low_key);
+            goto fail;
+        }
+
+        JS_FreeAtom(cx, low_key);
+
+        keys[n++] = h[i].key;
     }
 
-    func = JS_GetPropertyStr(cx, keys, "sort");
-    if (JS_IsException(func)) {
-        JS_ThrowInternalError(cx, "sort function not found");
-        goto fail;
+    JS_FreeValue(cx, seen);
+
+    if (n == 0) {
+        js_free(cx, keys);
+        keys = NULL;
+
+    } else if (n > 1) {
+        ngx_qsort(keys, n, sizeof(ngx_str_t), ngx_qjs_headers_key_cmp);
     }
 
-    retval = JS_Call(cx, func, keys, 0, NULL);
+    *pkeys = keys;
+    *plen = n;
 
-    JS_FreeValue(cx, func);
-    JS_FreeValue(cx, keys);
-
-    return retval;
+    return NGX_OK;
 
 fail:
 
+    JS_FreeValue(cx, seen);
+    js_free(cx, keys);
+
+    return NGX_ERROR;
+}
+
+
+static JSValue
+ngx_qjs_headers_ext_keys(JSContext *cx, JSValue value)
+{
+    JSValue            keys, item;
+    uint32_t           i, n;
+    ngx_str_t         *list;
+    ngx_js_headers_t  *headers;
+
+    headers = JS_GetOpaque2(cx, value, NGX_QJS_CLASS_ID_FETCH_HEADERS);
+    if (headers == NULL) {
+        return JS_NULL;
+    }
+
+    if (ngx_qjs_headers_unique_keys(cx, headers, &list, &n) != NGX_OK) {
+        return JS_EXCEPTION;
+    }
+
+    keys = JS_NewArray(cx);
+    if (JS_IsException(keys)) {
+        js_free(cx, list);
+        return JS_EXCEPTION;
+    }
+
+    for (i = 0; i < n; i++) {
+        item = JS_NewStringLen(cx, (const char *) list[i].data, list[i].len);
+        if (JS_IsException(item)) {
+            goto fail;
+        }
+
+        if (JS_DefinePropertyValueUint32(cx, keys, i, item, JS_PROP_C_W_E) < 0)
+        {
+            goto fail;
+        }
+    }
+
+    js_free(cx, list);
+
+    return keys;
+
+fail:
+
+    js_free(cx, list);
     JS_FreeValue(cx, keys);
 
     return JS_EXCEPTION;
@@ -2115,12 +2200,9 @@ static int
 ngx_qjs_fetch_headers_own_property_names(JSContext *cx, JSPropertyEnum **ptab,
     uint32_t *plen, JSValueConst obj)
 {
-    int                ret;
-    JSAtom             key;
-    JSValue            keys;
-    ngx_uint_t         i;
-    ngx_list_part_t   *part;
-    ngx_js_tb_elt_t   *h;
+    uint32_t           i, n;
+    ngx_str_t         *list;
+    JSPropertyEnum    *tab;
     ngx_js_headers_t  *headers;
 
     headers = JS_GetOpaque(obj, NGX_QJS_CLASS_ID_FETCH_HEADERS);
@@ -2129,57 +2211,40 @@ ngx_qjs_fetch_headers_own_property_names(JSContext *cx, JSPropertyEnum **ptab,
         return -1;
     }
 
-    keys = JS_NewObject(cx);
-    if (JS_IsException(keys)) {
+    if (ngx_qjs_headers_unique_keys(cx, headers, &list, &n) != NGX_OK) {
         return -1;
     }
 
-    part = &headers->header_list.part;
-    h = part->elts;
-
-    for (i = 0; /* void */; i++) {
-
-        if (i >= part->nelts) {
-            if (part->next == NULL) {
-                break;
-            }
-
-            part = part->next;
-            h = part->elts;
-            i = 0;
-        }
-
-        if (h[i].hash == 0) {
-            continue;
-        }
-
-        key = JS_NewAtomLen(cx, (const char *) h[i].key.data, h[i].key.len);
-        if (key == JS_ATOM_NULL) {
-            goto fail;
-        }
-
-        if (JS_DefinePropertyValue(cx, keys, key, JS_UNDEFINED,
-                                   JS_PROP_ENUMERABLE) < 0)
-        {
-            JS_FreeAtom(cx, key);
-            goto fail;
-        }
-
-        JS_FreeAtom(cx, key);
+    if (n == 0) {
+        *ptab = NULL;
+        *plen = 0;
+        return 0;
     }
 
-    ret = JS_GetOwnPropertyNames(cx, ptab, plen, keys,
-                                 JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY);
+    tab = js_malloc(cx, sizeof(JSPropertyEnum) * n);
+    if (tab == NULL) {
+        js_free(cx, list);
+        return -1;
+    }
 
-    JS_FreeValue(cx, keys);
+    for (i = 0; i < n; i++) {
+        tab[i].atom = JS_NewAtomLen(cx, (const char *) list[i].data,
+                                    list[i].len);
+        if (tab[i].atom == JS_ATOM_NULL) {
+            qjs_free_prop_enum(cx, tab, i);
+            js_free(cx, list);
+            return -1;
+        }
 
-    return ret;
+        tab[i].is_enumerable = 1;
+    }
 
-fail:
+    js_free(cx, list);
 
-    JS_FreeValue(cx, keys);
+    *ptab = tab;
+    *plen = n;
 
-    return -1;
+    return 0;
 }
 
 

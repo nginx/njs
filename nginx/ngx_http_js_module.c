@@ -2271,9 +2271,13 @@ ngx_http_js_ext_keys_header(njs_vm_t *vm, njs_value_t *value, njs_value_t *keys,
     ngx_list_part_t  *part;
     ngx_table_elt_t  *header, *h;
 
+    rc = njs_vm_array_length(vm, keys, &length);
+    if (rc != NJS_OK) {
+        return NJS_ERROR;
+    }
+
     part = &headers->part;
     item = 0;
-    length = 0;
 
     while (part) {
         if (item >= part->nelts) {
@@ -8246,13 +8250,131 @@ ngx_http_qjs_variables_set_property(JSContext *cx, JSValueConst obj,
 
 
 static int
-ngx_http_qjs_ext_keys_header(JSContext *cx, ngx_list_t *headers, JSValue keys,
-    JSPropertyEnum **ptab, uint32_t *plen)
+ngx_http_qjs_ext_keys_header_add(JSContext *cx, JSValue seen,
+    JSPropertyEnum *tab, uint32_t *plen, u_char *data, size_t len)
 {
-    JSAtom            key;
+    int      ret;
+    u_char  *low;
+    size_t   i;
+    JSAtom   key, low_key;
+
+    for (i = 0; i < len; i++) {
+        if (data[i] >= 'A' && data[i] <= 'Z') {
+            break;
+        }
+    }
+
+    if (i == len) {
+        low_key = JS_NewAtomLen(cx, (const char *) data, len);
+
+    } else {
+        low = js_malloc(cx, len);
+        if (low == NULL) {
+            return -1;
+        }
+
+        ngx_strlow(low, data, len);
+        low_key = JS_NewAtomLen(cx, (const char *) low, len);
+        js_free(cx, low);
+    }
+
+    if (low_key == JS_ATOM_NULL) {
+        return -1;
+    }
+
+    ret = JS_GetOwnProperty(cx, NULL, seen, low_key);
+    if (ret != 0) {
+        JS_FreeAtom(cx, low_key);
+        return (ret < 0) ? -1 : 0;
+    }
+
+    if (JS_DefinePropertyValue(cx, seen, low_key, JS_UNDEFINED, 0) < 0) {
+        JS_FreeAtom(cx, low_key);
+        return -1;
+    }
+
+    if (i < len) {
+        key = JS_NewAtomLen(cx, (const char *) data, len);
+        JS_FreeAtom(cx, low_key);
+        if (key == JS_ATOM_NULL) {
+            return -1;
+        }
+
+    } else {
+        key = low_key;
+    }
+
+    tab[*plen].atom = key;
+    tab[*plen].is_enumerable = 1;
+    (*plen)++;
+
+    return 0;
+}
+
+
+static int
+ngx_http_qjs_ext_keys_header(JSContext *cx, ngx_http_request_t *r,
+    ngx_uint_t out, JSPropertyEnum **ptab, uint32_t *plen)
+{
+    size_t            cap;
+    JSValue           seen;
+    uint32_t          n;
     ngx_uint_t        item;
+    ngx_list_t       *headers;
+    JSPropertyEnum   *tab;
     ngx_list_part_t  *part;
     ngx_table_elt_t  *header, *h;
+
+    headers = out ? &r->headers_out.headers : &r->headers_in.headers;
+
+    cap = out ? 2 : 0;
+
+    for (part = &headers->part; part != NULL; part = part->next) {
+        cap += part->nelts;
+    }
+
+    if (cap == 0) {
+        *ptab = NULL;
+        *plen = 0;
+        return 0;
+    }
+
+    tab = js_malloc(cx, sizeof(JSPropertyEnum) * cap);
+    if (tab == NULL) {
+        return -1;
+    }
+
+    seen = JS_NewObjectProto(cx, JS_NULL);
+    if (JS_IsException(seen)) {
+        js_free(cx, tab);
+        return -1;
+    }
+
+    n = 0;
+
+    if (out) {
+        if (r->headers_out.content_type.len) {
+            if (ngx_http_qjs_ext_keys_header_add(cx, seen, tab, &n,
+                                                 (u_char *) "Content-Type",
+                                                 njs_length("Content-Type"))
+                < 0)
+            {
+                goto fail;
+            }
+        }
+
+        if (r->headers_out.content_length == NULL
+            && r->headers_out.content_length_n >= 0)
+        {
+            if (ngx_http_qjs_ext_keys_header_add(cx, seen, tab, &n,
+                                                 (u_char *) "Content-Length",
+                                                 njs_length("Content-Length"))
+                < 0)
+            {
+                goto fail;
+            }
+        }
+    }
 
     part = &headers->part;
     item = 0;
@@ -8271,22 +8393,31 @@ ngx_http_qjs_ext_keys_header(JSContext *cx, ngx_list_t *headers, JSValue keys,
             continue;
         }
 
-        key = JS_NewAtomLen(cx, (const char *) h->key.data, h->key.len);
-        if (key == JS_ATOM_NULL) {
-            return -1;
-        }
-
-        if (JS_DefinePropertyValue(cx, keys, key, JS_UNDEFINED,
-                                   JS_PROP_ENUMERABLE) < 0)
+        if (ngx_http_qjs_ext_keys_header_add(cx, seen, tab, &n,
+                                             h->key.data, h->key.len) < 0)
         {
-            JS_FreeAtom(cx, key);
-            return -1;
+            goto fail;
         }
-
-        JS_FreeAtom(cx, key);
     }
 
-    return JS_GetOwnPropertyNames(cx, ptab, plen, keys, JS_GPN_STRING_MASK);
+    JS_FreeValue(cx, seen);
+
+    if (n == 0) {
+        js_free(cx, tab);
+        tab = NULL;
+    }
+
+    *ptab = tab;
+    *plen = n;
+
+    return 0;
+
+fail:
+
+    JS_FreeValue(cx, seen);
+    qjs_free_prop_enum(cx, tab, n);
+
+    return -1;
 }
 
 
@@ -8294,8 +8425,6 @@ static int
 ngx_http_qjs_headers_in_own_property_names(JSContext *cx,
     JSPropertyEnum **ptab, uint32_t *plen, JSValueConst obj)
 {
-    int                  ret;
-    JSValue              keys;
     ngx_js_opaque_t     *opaque;
     ngx_http_request_t  *r;
 
@@ -8306,16 +8435,7 @@ ngx_http_qjs_headers_in_own_property_names(JSContext *cx,
 
     r = opaque->external;
 
-    keys = JS_NewObject(cx);
-    if (JS_IsException(keys)) {
-        return -1;
-    }
-
-    ret = ngx_http_qjs_ext_keys_header(cx, &r->headers_in.headers, keys, ptab,
-                                       plen);
-    JS_FreeValue(cx, keys);
-
-    return ret;
+    return ngx_http_qjs_ext_keys_header(cx, r, 0, ptab, plen);
 }
 
 
@@ -8507,9 +8627,6 @@ static int
 ngx_http_qjs_headers_out_own_property_names(JSContext *cx,
     JSPropertyEnum **ptab, uint32_t *plen, JSValueConst obj)
 {
-    int                  ret;
-    JSAtom               key;
-    JSValue              keys;
     ngx_js_opaque_t     *opaque;
     ngx_http_request_t  *r;
 
@@ -8520,50 +8637,7 @@ ngx_http_qjs_headers_out_own_property_names(JSContext *cx,
 
     r = opaque->external;
 
-    keys = JS_NewObject(cx);
-    if (JS_IsException(keys)) {
-        return -1;
-    }
-
-    if (r->headers_out.content_type.len) {
-        key = JS_NewAtomLen(cx, "Content-Type", njs_length("Content-Type"));
-        if (key == JS_ATOM_NULL) {
-            return -1;
-        }
-
-        if (JS_DefinePropertyValue(cx, keys, key, JS_UNDEFINED,
-                                   JS_PROP_ENUMERABLE) < 0)
-        {
-            JS_FreeAtom(cx, key);
-            return -1;
-        }
-
-        JS_FreeAtom(cx, key);
-    }
-
-    if (r->headers_out.content_length == NULL
-        && r->headers_out.content_length_n >= 0)
-    {
-        key = JS_NewAtomLen(cx, "Content-Length", njs_length("Content-Length"));
-        if (key == JS_ATOM_NULL) {
-            return -1;
-        }
-
-        if (JS_DefinePropertyValue(cx, keys, key, JS_UNDEFINED,
-                                   JS_PROP_ENUMERABLE) < 0)
-        {
-            JS_FreeAtom(cx, key);
-            return -1;
-        }
-
-        JS_FreeAtom(cx, key);
-    }
-
-    ret = ngx_http_qjs_ext_keys_header(cx, &r->headers_out.headers, keys, ptab,
-                                       plen);
-    JS_FreeValue(cx, keys);
-
-    return ret;
+    return ngx_http_qjs_ext_keys_header(cx, r, 1, ptab, plen);
 }
 
 

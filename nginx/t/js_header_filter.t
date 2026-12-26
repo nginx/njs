@@ -49,6 +49,11 @@ http {
             js_header_filter test.filter;
             proxy_pass http://127.0.0.1:8081/;
         }
+
+        location /mixed {
+            js_header_filter test.mixed;
+            proxy_pass http://127.0.0.1:8081/mixed;
+        }
     }
 
     server {
@@ -58,6 +63,13 @@ http {
         location / {
             add_header Set-Cookie "BB";
             add_header Set-Cookie "CCCC";
+
+            return 200;
+        }
+
+        location /mixed {
+            add_header X-Probe "one";
+            add_header x-probe "two";
 
             return 200;
         }
@@ -77,11 +89,16 @@ $t->write_file('test.js', <<EOF);
         r.headersOut['Set-Cookie'] = cookies.filter(v=>v.length > len);
     }
 
-    export default {njs: test_njs, filter};
+    function mixed(r) {
+        var keys = Object.keys(r.headersOut).sort().join(',');
+        r.headersOut['X-Keys'] = keys;
+    }
+
+    export default {njs: test_njs, filter, mixed};
 
 EOF
 
-$t->try_run('no njs header filter')->plan(2);
+$t->try_run('no njs header filter')->plan(3);
 
 ###############################################################################
 
@@ -89,5 +106,7 @@ like(http_get('/filter/?len=1'), qr/Set-Cookie: BB.*Set-Cookie: CCCC.*/ms,
 	'all');;
 unlike(http_get('/filter/?len=3'), qr/Set-Cookie: BB/,
 	'filter');
+like(http_get('/mixed'), qr/X-Keys: Content-Length,Content-Type,X-Probe\r/m,
+	'mixed case keys');
 
 ###############################################################################

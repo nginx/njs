@@ -239,6 +239,11 @@ $t->write_file('test.js', <<EOF);
                 h.forEach((v, k) => { r.push(`\${v}:\${k}`)})
                 return r.join('|');
              }, 'a:0, 4|c:2|q:5|z:3'],
+            ['Object.keys', () => {
+                var h = new Headers([['X-Probe', 'one'], ['x-probe', 'two'],
+                                     ['x-lower', 'val'], ['A-Hdr', '0']]);
+                return JSON.stringify(Object.keys(h));
+             }, '["A-Hdr","X-Probe","x-lower"]'],
             ['forEach exception', () => {
                 var count = 0;
                 var h = new Headers({a: '0', b: '1'});
