@@ -18074,6 +18074,24 @@ static njs_unit_test_t  njs_test[] =
     { njs_str("Date.parse('Fri Jun 24 2011 18:48:02 GMT+1245')"),
       njs_str("1308895382000") },
 
+    { njs_str("Date.parse('Sat Sep 13 10000 00:00:00 GMT+0000')"),
+      njs_str("253424419200000") },
+
+    { njs_str("Date.parse('Sat, 13 Sep 10000 00:00:00 GMT')"),
+      njs_str("253424419200000") },
+
+    { njs_str("Date.parse(new Date(253402300800000).toString())"),
+      njs_str("253402300800000") },
+
+    { njs_str("Date.parse(new Date(8.64e15).toString())"),
+      njs_str("8640000000000000") },
+
+    { njs_str("Date.parse(new Date(8.64e15).toUTCString())"),
+      njs_str("8640000000000000") },
+
+    { njs_str("Date.parse('Sat Sep 13 999999 00:00:00 GMT+0000')"),
+      njs_str("NaN") },
+
     /* Jan 1, 1. */
     { njs_str("Date.parse('+000001-01-01T00:00:00.000Z')"),
       njs_str("-62135596800000") },

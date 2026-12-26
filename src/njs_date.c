@@ -761,7 +761,8 @@ done:
 static double
 njs_date_rfc2822_string_parse(int64_t tm[], const u_char *p, const u_char *end)
 {
-    int64_t  gmtoff;
+    njs_uint_t  n;
+    int64_t     gmtoff;
 
     p = njs_date_skip_spaces(p, end);
     if (njs_slow_path(p == NULL)) {
@@ -781,6 +782,15 @@ njs_date_rfc2822_string_parse(int64_t tm[], const u_char *p, const u_char *end)
     p = njs_date_number_parse(&tm[NJS_DATE_YR], p, end, 4);
     if (njs_slow_path(p == NULL)) {
         return NAN;
+    }
+
+    /* The year can have up to 6 digits, as in "Mon, 28 Sep 275760
+       00:00:00 GMT". */
+
+    for (n = 0; n < 2; n++) {
+        if (p < end && *p >= '0' && *p <= '9') {
+            tm[NJS_DATE_YR] = tm[NJS_DATE_YR] * 10 + (*p++ - '0');
+        }
     }
 
     gmtoff = 0;
@@ -844,7 +854,8 @@ done:
 static double
 njs_date_js_string_parse(int64_t tm[], const u_char *p, const u_char *end)
 {
-    int64_t  gmtoff;
+    njs_uint_t  n;
+    int64_t     gmtoff;
 
     p = njs_date_skip_spaces(p, end);
     if (njs_slow_path(p == NULL)) {
@@ -864,6 +875,15 @@ njs_date_js_string_parse(int64_t tm[], const u_char *p, const u_char *end)
     p = njs_date_number_parse(&tm[NJS_DATE_YR], p, end, 4);
     if (njs_slow_path(p == NULL)) {
         return NAN;
+    }
+
+    /* The year can have up to 6 digits, as in "Tue Apr 20 275760
+       00:00:00 GMT+0000". */
+
+    for (n = 0; n < 2; n++) {
+        if (p < end && *p >= '0' && *p <= '9') {
+            tm[NJS_DATE_YR] = tm[NJS_DATE_YR] * 10 + (*p++ - '0');
+        }
     }
 
     if (p == end) {
