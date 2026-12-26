@@ -194,9 +194,12 @@ system("openssl ca -batch -config $d/myca.conf "
 	or die "Can't sign certificate for intermediate: $!\n";
 
 foreach my $name ('example.com') {
+	$t->write_file("$name.ext", "subjectAltName = DNS:$name\n");
+
 	system("openssl ca -batch -config $d/myca.conf "
 		. "-keyfile $d/intermediate.key -cert $d/intermediate.crt "
-		. "-subj /CN=$name/ -in $d/$name.csr -out $d/$name.crt "
+		. "-extfile $d/$name.ext -subj /CN=$name/ "
+		. "-in $d/$name.csr -out $d/$name.crt "
 		. ">>$d/openssl.out 2>&1") == 0
 		or die "Can't sign certificate for $name $!\n";
 	$t->write_file("$name.chained.crt", $t->read_file("$name.crt")
