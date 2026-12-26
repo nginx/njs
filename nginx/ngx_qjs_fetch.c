@@ -375,6 +375,11 @@ ngx_qjs_ext_fetch(JSContext *cx, JSValueConst this_val, int argc,
 #endif
     }
 
+    if (http->buffer_size <= 0) {
+        JS_ThrowTypeError(cx, "buffer_size must be positive");
+        goto fail;
+    }
+
     if (http->max_response_body_size < 0) {
         JS_ThrowTypeError(cx, "max_response_body_size must be non-negative");
         goto fail;

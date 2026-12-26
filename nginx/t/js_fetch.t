@@ -68,6 +68,10 @@ http {
             js_content test.body_size;
         }
 
+        location /buffer_size {
+            js_content test.buffer_size;
+        }
+
         location /body {
             js_content test.body;
         }
@@ -312,6 +316,25 @@ $t->write_file('test.js', <<EOF);
         }
     }
 
+    async function buffer_size(r) {
+        let opts = {};
+
+        if (r.args.size !== undefined) {
+            opts.buffer_size = Number(r.args.size);
+        }
+
+        try {
+            let reply = await ngx.fetch(
+                `http://127.0.0.1:$p2/\${r.args.loc}`, opts);
+            let h = reply.headers.get('X-Large');
+            let body = await reply.text();
+            r.return(200, `ok:\${h ? h.length : 0}:\${body.length}`);
+
+        } catch (e) {
+            r.return(501, e.message);
+        }
+    }
+
     function chain(r) {
         var results = [];
         var reqs = [
@@ -520,16 +543,16 @@ $t->write_file('test.js', <<EOF);
         r.return(c, `\${v.request_method}:\${bar}:\${body}`);
     }
 
-    export default {njs: test_njs, body, body_size, broken, broken_response,
-                    broken_catch, body_special, chain, chunked_ok,
-                    chunked_fail, early_response, framing, header, header_iter,
-                    host_header, multi, loc, property, body_content_length,
-                    user_agent_header };
+    export default {njs: test_njs, body, body_size, buffer_size, broken,
+                    broken_response, broken_catch, body_special, chain,
+                    chunked_ok, chunked_fail, early_response, framing, header,
+                    header_iter, host_header, multi, loc, property,
+                    body_content_length, user_agent_header };
 EOF
 
 $t->try_run('no njs.fetch');
 
-$t->plan(59);
+$t->plan(63);
 
 $t->run_daemon(\&http_daemon, port(8082));
 $t->waitforsocket('127.0.0.1:' . port(8082));
@@ -601,6 +624,18 @@ like(http_get('/broken_catch'), qr/\["async","async","async"]$/s,
 like(http_get('/body_size'),
 	qr/501.*max_response_body_size must be non-negative/s,
 	'fetch negative response body size');
+like(http_get('/buffer_size?loc=no_content_length&size=0'),
+	qr/501.*buffer_size must be positive/s,
+	'fetch zero buffer size');
+like(http_get('/buffer_size?loc=no_content_length&size=-1'),
+	qr/501.*buffer_size must be positive/s,
+	'fetch negative buffer size');
+like(http_get('/buffer_size?loc=large_header'),
+	qr/501.*too big response header/s,
+	'fetch response header exceeds default buffer_size');
+like(http_get('/buffer_size?loc=large_header&size=32768'),
+	qr/200 OK.*ok:20000:2$/s,
+	'fetch large response header fits custom buffer_size');
 like(http_get('/chunked_ok'), qr/200/s, 'fetch chunked ok');
 like(http_get('/chunked_fail'), qr/200/s, 'fetch chunked fail');
 like(http_get('/chain'), qr/200 OK.*SUCCESS$/s, 'fetch chain');
@@ -779,6 +814,14 @@ sub http_daemon {
 				"Content-Length: " . CRLF .
 				"Connection: close" . CRLF .
 				CRLF;
+
+		} elsif ($uri eq '/large_header') {
+			print $client
+				"HTTP/1.1 200 OK" . CRLF .
+				"X-Large: " . ("A" x 20000) . CRLF .
+				"Content-Length: 2" . CRLF .
+				"Connection: close" . CRLF .
+				CRLF . "OK";
 
 		} elsif ($uri eq '/continue') {
 			print $client

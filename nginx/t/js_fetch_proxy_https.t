@@ -63,6 +63,11 @@ http {
             js_content test.https_fetch;
         }
 
+        location /https_via_frag_proxy {
+            js_fetch_proxy http://frag:pass@forward.proxy.net:%%PORT_8082%%;
+            js_content test.https_fetch;
+        }
+
         location /https_via_broken_proxy {
             js_fetch_proxy http://user:pass@nonexistent.domain:%%PORT_8082%%;
             js_content test.https_fetch;
@@ -203,7 +208,7 @@ foreach my $name ('example.com') {
 		. $t->read_file('intermediate.crt'));
 }
 
-$t->try_run('no js_fetch_proxy')->plan(13);
+$t->try_run('no js_fetch_proxy')->plan(14);
 
 $t->run_daemon(\&https_proxy_daemon, $p2, 1);
 $t->run_daemon(\&https_proxy_daemon, $p4, 0);
@@ -241,6 +246,8 @@ like(http_get('/https_via_proxy?domain=trailing.after.connect'),
 	'https through proxy trailing data after CONNECT 200');
 like(http_get('/https_via_broken_proxy?domain=example.com'),
 	qr/\"nonexistent.domain\" could not be res/, 'https through broken proxy');
+like(http_get('/https_via_frag_proxy?domain=example.com'),
+	qr/ORIGIN$/, 'https through proxy fragmented CONNECT 200');
 
 SKIP: {
 	skip '127.0.0.2 local address required', 1
@@ -357,9 +364,11 @@ sub https_proxy_daemon {
 
 					my $is_failover =
 						$proxy_auth =~ /^Basic\s+ZmFpbG92ZXI6cGFzcw==$/i;
+					my $is_frag =
+						$proxy_auth =~ /^Basic\s+ZnJhZzpwYXNz$/i;
 					my $auth_ok = $auth
 						? ($proxy_auth =~ /^Basic\s+dXNlcjpwYXNz$/i
-							|| $is_failover)
+							|| $is_failover || $is_frag)
 						: $proxy_auth eq '';
 
 					if (uc($method) eq 'CONNECT' && $auth_ok) {
@@ -382,7 +391,16 @@ sub https_proxy_daemon {
 							next;
 						}
 
-						print $sock "HTTP/1.1 200 established" . CRLF . CRLF;
+						if ($is_frag) {
+							print $sock "HTTP/1.1 2";
+							select undef, undef, undef, 0.03;
+							print $sock "00 established" . CRLF
+								. "Proxy-Agent: ";
+							select undef, undef, undef, 0.03;
+							print $sock "test" . CRLF . CRLF;
+						} else {
+							print $sock "HTTP/1.1 200 established" . CRLF . CRLF;
+						}
 
 						my $origin = IO::Socket::INET->new(
 							PeerAddr => "127.0.0.1:$port",

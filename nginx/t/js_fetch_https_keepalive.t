@@ -75,6 +75,13 @@ http {
             js_fetch_keepalive 4;
             js_fetch_trusted_certificate myca.crt;
         }
+
+        location /ssl_pending {
+            js_content test.ssl_pending;
+
+            js_fetch_keepalive 4;
+            js_fetch_trusted_certificate myca.crt;
+        }
     }
 
     server {
@@ -119,6 +126,7 @@ EOF
 
 my $p1 = port(8081);
 my $p2 = port(8082);
+my $p3 = port(8083);
 
 $t->write_file('test.js', <<EOF);
     function test_njs(r) {
@@ -194,8 +202,26 @@ $t->write_file('test.js', <<EOF);
         }
     }
 
+    async function ssl_pending(r) {
+        try {
+            let resp = await ngx.fetch(`https://ka.example.com:$p3/loc`,
+                                       { buffer_size: 128 });
+            let body1 = await resp.text();
+
+            resp = await ngx.fetch(`https://ka.example.com:$p3/loc`,
+                                   { buffer_size: 128 });
+            let body2 = await resp.text();
+
+            r.return(200, `\${body1.length}|\${body2}`);
+
+        } catch (e) {
+            r.return(501, e.message);
+        }
+    }
+
     export default {njs: test_njs, https, sni_isolation,
-                    plain_vs_https_isolation, verify_off_no_keepalive};
+                    plain_vs_https_isolation, verify_off_no_keepalive,
+                    ssl_pending};
 EOF
 
 my $d = $t->testdir();
@@ -267,10 +293,17 @@ foreach my $name ('1.example.com', 'ka.example.com') {
 
 $t->try_run('no njs.fetch');
 
-$t->plan(6);
+$t->plan(7);
+
+my $has_ssl_server = eval { require IO::Socket::SSL; 1; };
 
 $t->run_daemon(\&dns_daemon, port(8981), $t);
 $t->waitforfile($t->testdir . '/' . port(8981));
+
+if ($has_ssl_server) {
+	$t->run_daemon(\&ssl_pending_daemon, $p3, $d);
+	$t->waitforfile("$d/$p3");
+}
 
 ###############################################################################
 
@@ -290,7 +323,70 @@ like(http_get('/verify_off_no_keepalive'),
 	qr/CONN:1\|CONN:1\|CONN:2$/s,
 	'fetch https verify off is not kept alive');
 
+SKIP: {
+skip 'IO::Socket::SSL not installed', 1 unless $has_ssl_server;
+
+like(http_get('/ssl_pending'),
+	qr/65\|FRESH$/s,
+	'fetch https keepalive ignores connection with SSL_pending data');
+}
+
 ###############################################################################
+
+sub ssl_pending_daemon {
+	my ($port, $dir) = @_;
+
+	my $server = IO::Socket::SSL->new(
+		LocalAddr     => "127.0.0.1:$port",
+		Listen        => 5,
+		ReuseAddr     => 1,
+		SSL_cert_file => "$dir/ka.example.com.chained.crt",
+		SSL_key_file  => "$dir/ka.example.com.key",
+	) or die "Can't create SSL server: $!\n";
+
+	local $SIG{PIPE} = 'IGNORE';
+
+	open my $fh, '>', "$dir/$port";
+	close $fh;
+
+	my $n = 0;
+
+	while (1) {
+		my $client = $server->accept();
+		next unless $client;
+		$n++;
+
+		my $req = '';
+		while (defined(my $line = <$client>)) {
+			$req .= $line;
+			last if $line =~ /^\r?\n$/;
+		}
+
+		if ($n == 1) {
+			my $r1 = "HTTP/1.1 200 OK\r\n"
+				. "Content-Length: 65\r\n"
+				. "Connection: keep-alive\r\n\r\n"
+				. ("A" x 65);
+			my $extra = "HTTP/1.1 200 OK\r\n"
+				. "Content-Length: 6\r\n"
+				. "Connection: close\r\n\r\n"
+				. "POISON";
+
+			syswrite($client, $r1 . $extra);
+			# Keep connection open briefly while client processes response.
+			select undef, undef, undef, 0.2;
+
+		} else {
+			syswrite($client,
+				"HTTP/1.1 200 OK\r\n"
+				. "Content-Length: 5\r\n"
+				. "Connection: close\r\n\r\n"
+				. "FRESH");
+		}
+
+		close $client;
+	}
+}
 
 sub reply_handler {
 	my ($recv_data, $port, %extra) = @_;
