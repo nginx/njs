@@ -255,7 +255,7 @@ njs_buffer_alloc_safe(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
     }
 
     size = njs_number(njs_argument(args, 1));
-    if (njs_slow_path(size < 0 || size > INT32_MAX)) {
+    if (njs_slow_path(isnan(size) || size < 0 || size > INT32_MAX)) {
         njs_range_error(vm, "invalid size");
         return NJS_ERROR;
     }
@@ -834,6 +834,7 @@ njs_buffer_concat(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
     njs_index_t unused, njs_value_t *retval)
 {
     u_char             *p, *src;
+    double             num;
     size_t             n;
     int64_t            i, len, list_len;
     njs_int_t          ret;
@@ -915,11 +916,13 @@ njs_buffer_concat(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
             return NJS_ERROR;
         }
 
-        len = njs_number(length);
-        if (njs_slow_path(len < 0)) {
+        num = njs_number(length);
+        if (njs_slow_path(isnan(num) || num < 0 || num >= NJS_INT64_DBL_MAX)) {
             njs_range_error(vm, "\"length\" is out of range");
             return NJS_ERROR;
         }
+
+        len = num;
     }
 
     buffer = njs_buffer_alloc(vm, len, 0);
@@ -1053,7 +1056,11 @@ njs_buffer_prototype_read_int(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
             return NJS_ERROR;
         }
 
-        size = (size_t) njs_number(value);
+        ret = njs_value_to_index(vm, value, &size);
+        if (njs_slow_path(ret != NJS_OK)) {
+            return NJS_ERROR;
+        }
+
         if (njs_slow_path(size == 0 || size > 6)) {
             njs_type_error(vm, "\"byteLength\" must be >= 1 and <= 6");
             return NJS_ERROR;
@@ -1339,7 +1346,11 @@ njs_buffer_prototype_write_int(njs_vm_t *vm, njs_value_t *args,
             return NJS_ERROR;
         }
 
-        size = (size_t) njs_number(value);
+        ret = njs_value_to_index(vm, value, &size);
+        if (njs_slow_path(ret != NJS_OK)) {
+            return NJS_ERROR;
+        }
+
         if (njs_slow_path(size == 0 || size > 6)) {
             njs_type_error(vm, "\"byteLength\" must be >= 1 and <= 6");
             return NJS_ERROR;

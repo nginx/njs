@@ -55,6 +55,12 @@ let oversized_tsuite = {
         { method: 'alloc', size: 0x100000010 },
         { method: 'concat', size: 0x100000000 },
         { method: 'concat', size: 0x100000010 },
+        { method: 'alloc', size: NaN },
+        { method: 'alloc', size: Infinity },
+        { method: 'alloc', size: -1 },
+        { method: 'concat', size: NaN },
+        { method: 'concat', size: Infinity },
+        { method: 'concat', size: -1 },
     ],
 };
 
@@ -994,6 +1000,12 @@ let readGeneric_tsuite = {
           expected: [ 1025923398570,733295205870,-73588229206,-366216421906 ] },
         { buf: Buffer.from([0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff]), offset: 0, length: 6,
           expected: [ 281401388481450,187723572702975,-73588229206,-93751404007681 ] },
+        { buf: Buffer.from([0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff]), offset: 0, length: NaN,
+          exception: 'RangeError: byteLength must be <= 6' },
+        { buf: Buffer.from([0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff]), offset: 0, length: -1,
+          exception: 'RangeError: byteLength must be <= 6' },
+        { buf: Buffer.from([0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff]), offset: 0, length: 1e308,
+          exception: 'RangeError: byteLength must be <= 6' },
     ],
 };
 
@@ -1316,6 +1328,12 @@ let writeGeneric_tsuite = {
         { write: 'writeUIntBE', value: 0x778899aabbcc, length: 6, offset: 1,
           expected: 7, expected_buf: '5a778899aabbcc5a5a5a' },
         { write: 'writeUIntBE', value: 0, length: 7,
+          exception: 'The value of "byteLength" is out of range' },
+        { write: 'writeUIntBE', value: 0, length: NaN,
+          exception: 'The value of "byteLength" is out of range' },
+        { write: 'writeUIntBE', value: 0, length: -1,
+          exception: 'The value of "byteLength" is out of range' },
+        { write: 'writeUIntBE', value: 0, length: 1e308,
           exception: 'The value of "byteLength" is out of range' },
 
     ],
