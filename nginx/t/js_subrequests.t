@@ -570,7 +570,7 @@ EOF
 
 $t->write_file('t', '["SEE-THIS"]');
 
-$t->try_run('no njs available')->plan(37);
+$t->try_run('no njs available')->plan(39);
 $t->run_daemon(\&http_daemon);
 
 ###############################################################################
@@ -580,6 +580,10 @@ is(get_json('/sr_args'), '{"h":"xxx"}', 'sr_args');
 is(get_json('/sr_options_args'), '{"h":"xxx"}', 'sr_options_args');
 is(get_json('/sr_options_method?m=POST'), '["POST"]', 'sr method POST');
 is(get_json('/sr_options_method?m=PURGE'), '["PURGE"]', 'sr method PURGE');
+like(http_get('/sr_options_method?m=GE%20T'), qr/500/s,
+	'sr method with space');
+like(http_get('/sr_options_method?m=GET%0d%0aInjected:%201'), qr/500/s,
+	'sr method with CRLF');
 is(get_json('/sr_options_body'), '["REQ-BODY"]', 'sr_options_body');
 is(get_json('/sr_options_method_head'), '{"c":200}', 'sr_options_method_head');
 is(get_json('/sr_body'), '{"a":{"b":1}}', 'sr_body');

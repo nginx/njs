@@ -4926,6 +4926,14 @@ ngx_http_js_ext_subrequest(njs_vm_t *vm, njs_value_t *args, njs_uint_t nargs,
                 return NJS_ERROR;
             }
 
+            if (ngx_js_check_header_name(method_name.start,
+                                         method_name.length)
+                != NGX_OK)
+            {
+                njs_vm_type_error(vm, "invalid method");
+                return NJS_ERROR;
+            }
+
             while (method < methods_max) {
                 if (method_name.length == ngx_http_methods[method].name.len
                     && ngx_memcmp(method_name.start,
@@ -7703,6 +7711,12 @@ ngx_http_qjs_ext_subrequest(JSContext *cx, JSValueConst this_val,
 
             if (rc != NGX_OK) {
                 return JS_ThrowTypeError(cx, "failed to convert option.method");
+            }
+
+            if (ngx_js_check_header_name(method_name.data, method_name.len)
+                != NGX_OK)
+            {
+                return JS_ThrowTypeError(cx, "invalid method");
             }
 
             while (method < methods_max) {
