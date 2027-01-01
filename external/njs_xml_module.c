@@ -107,7 +107,7 @@ static njs_int_t njs_xml_attr_value(njs_vm_t *vm, xmlAttr *attr,
 
 static xmlNode *njs_xml_external_node(njs_vm_t *vm, njs_value_t *value);
 static const u_char *njs_xml_string_to_c_string(njs_vm_t *vm, njs_str_t *str,
-    u_char *dst, size_t size);
+    u_char *dst, size_t size, const char *what);
 static xmlNode *njs_xml_ns_args(njs_vm_t *vm, njs_value_t *args,
     njs_uint_t nargs, njs_str_t *uri, njs_str_t *local);
 static njs_bool_t njs_xml_ns_match(const xmlChar *name, xmlNs *ns,
@@ -1195,7 +1195,7 @@ njs_xml_node_attr_handler(njs_vm_t *vm, xmlNode *current, njs_str_t *name,
     }
 
     name_c = njs_xml_string_to_c_string(vm, name, &name_buf[0],
-                                        sizeof(name_buf));
+                                        sizeof(name_buf), "attribute name");
     if (njs_slow_path(name_c == NULL)) {
         return NJS_ERROR;
     }
@@ -1228,7 +1228,7 @@ njs_xml_node_attr_handler(njs_vm_t *vm, xmlNode *current, njs_str_t *name,
     njs_value_string_get(vm, setval, &str);
 
     value = njs_xml_string_to_c_string(vm, &str, &value_buf[0],
-                                       sizeof(value_buf));
+                                       sizeof(value_buf), "setval");
     if (njs_slow_path(value == NULL)) {
         return NJS_ERROR;
     }
@@ -1523,9 +1523,14 @@ njs_xml_external_node(njs_vm_t *vm, njs_value_t *value)
 
 static const u_char *
 njs_xml_string_to_c_string(njs_vm_t *vm, njs_str_t *str, u_char *dst,
-    size_t size)
+    size_t size, const char *what)
 {
     u_char  *p;
+
+    if (njs_slow_path(memchr(str->start, '\0', str->length) != NULL)) {
+        njs_vm_type_error(vm, "%s contains NUL", what);
+        return NULL;
+    }
 
     if (str->length >= size) {
         dst = njs_mp_alloc(njs_vm_memory_pool(vm), str->length + 1);
@@ -1894,6 +1899,11 @@ njs_xml_parse_ns_list(njs_vm_t *vm, njs_str_t *src)
     size_t  n;
     u_char  *p, *end, *dst, **buf, **out;
 
+    if (njs_slow_path(memchr(src->start, '\0', src->length) != NULL)) {
+        njs_vm_type_error(vm, "\"prefixes\" argument contains NUL");
+        return NULL;
+    }
+
     /*
      * The pointers and the writable copy of the list are allocated as a single
      * block, the copy follows the NULL terminated array of pointers to it.
@@ -1903,7 +1913,7 @@ njs_xml_parse_ns_list(njs_vm_t *vm, njs_str_t *src)
     n = 0;
     end = src->start + src->length;
 
-    for (p = src->start; p < end && *p != '\0'; /* void */) {
+    for (p = src->start; p < end; /* void */) {
         if (njs_xml_ns_sep(*p)) {
             p++;
             continue;
@@ -1911,7 +1921,7 @@ njs_xml_parse_ns_list(njs_vm_t *vm, njs_str_t *src)
 
         n++;
 
-        while (p < end && *p != '\0' && !njs_xml_ns_sep(*p)) {
+        while (p < end && !njs_xml_ns_sep(*p)) {
             p++;
         }
     }

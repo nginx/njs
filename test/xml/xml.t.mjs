@@ -300,6 +300,17 @@ let c14n_tsuite = {
           },
           buffer: false,
           expected: 'n0 n1' },
+        { call: (doc) => {
+            try {
+                xml.exclusiveC14n(doc.pdu.elem1, null, false, 'n0\0n1');
+            } catch (e) {
+                return [e instanceof TypeError, e.message].toString();
+            }
+
+            return 'missing exception';
+          },
+          buffer: false,
+          expected: 'true,"prefixes" argument contains NUL' },
         { doc: `<note><to a="foo" b="bar">Tove</to><from>Jani</from></note>`,
           call: (doc) => xml.c14n(doc.note),
           expected: `<note><to a="foo" b="bar">Tove</to><from>Jani</from></note>` },
@@ -632,6 +643,103 @@ let modify_tsuite = {
             return xml.serializeToString(doc.note.to);
           },
           exception: 'TypeError: attribute name "<" is not valid' },
+        { get: (doc) => {
+            try {
+                doc.note.to.setAttribute('a\0b', 'XYZ');
+            } catch (e) {
+                return [e instanceof TypeError, e.message].toString();
+            }
+
+            return 'missing exception';
+          },
+          expected: 'true,attribute name contains NUL' },
+        { get: (doc) => {
+            try {
+                doc.note.to.setAttribute('a\0b', 'XYZ');
+            } catch (e) {
+                /* NUL is rejected, the attribute stays intact. */
+            }
+
+            return doc.note.to.$attrs.a;
+          },
+          expected: 'foo' },
+        { get: (doc) => {
+            try {
+                doc.note.to['$attr$aa\0b'] = 'XYZ';
+            } catch (e) {
+                return [e instanceof TypeError, e.message].toString();
+            }
+
+            return 'missing exception';
+          },
+          expected: 'true,attribute name contains NUL' },
+        { get: (doc) => {
+            try {
+                doc.note.to.setAttribute('aaa', 'foo\0bar');
+            } catch (e) {
+                return [e instanceof TypeError, e.message].toString();
+            }
+
+            return 'missing exception';
+          },
+          expected: 'true,setval contains NUL' },
+        { get: (doc) => {
+            try {
+                doc.note.to.removeAttribute('a\0b');
+            } catch (e) {
+                return [e instanceof TypeError, e.message].toString();
+            }
+
+            return 'missing exception';
+          },
+          expected: 'true,attribute name contains NUL' },
+        { get: (doc) => {
+            try {
+                doc.note.to.removeAttribute('a\0b');
+            } catch (e) {
+                /* NUL is rejected, the attribute stays intact. */
+            }
+
+            return doc.note.to.$attrs.a;
+          },
+          expected: 'foo' },
+        { get: (doc) => {
+            try {
+                delete doc.note.to['$attr$a\0b'];
+            } catch (e) {
+                return [e instanceof TypeError,
+                        doc.note.to.$attrs.a].toString();
+            }
+
+            return 'missing exception';
+          },
+          expected: 'true,foo' },
+        { get: (doc) => doc['note\0x'],
+          expected: undefined },
+        { get: (doc) => doc['$root\0x'],
+          expected: undefined },
+        { get: (doc) => doc.note.to.$attrs['a\0b'],
+          expected: undefined },
+        { get: (doc) => doc.note.to['$text\0x'],
+          expected: undefined },
+        { get: (doc) => {
+            delete doc.note['$tag$to\0x'];
+
+            return doc.note.to.$text;
+          },
+          expected: 'Tove' },
+        { get: (doc) => {
+            doc.note.removeChildren('to\0x');
+
+            return doc.note.to.$text;
+          },
+          expected: 'Tove' },
+        { get: (doc) => {
+            doc.note.removeChildren('\0x');
+
+            return doc.note.to.$text;
+          },
+          expected: 'Tove' },
         { get: (doc) => {
             let doc2 = xml.parse(`<n0:pdu xmlns:n0=\"http://a\"></n0:pdu>`);
             doc.note.addChild(doc2);

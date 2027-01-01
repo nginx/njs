@@ -448,12 +448,10 @@ qjs_xml_doc_get_own_property(JSContext *cx, JSPropertyDescriptor *pdesc,
         return -1;
     }
 
-    name.start = (u_char *) JS_AtomToCString(cx, prop);
+    name.start = (u_char *) qjs_atom_to_cstring_len(cx, &name.length, prop);
     if (name.start == NULL) {
         return -1;
     }
-
-    name.length = njs_strlen(name.start);
 
     any = (name.length == njs_strlen("$root")
            && njs_strncmp(name.start, "$root", name.length) == 0);
@@ -750,9 +748,10 @@ qjs_xml_attr_value(JSContext *cx, xmlAttr *attr)
 
 
 static int
-qjs_xml_node_attr_modify(JSContext *cx, JSValue current, const u_char *name,
+qjs_xml_node_attr_modify(JSContext *cx, JSValue current, njs_str_t *name,
     JSValue setval)
 {
+    size_t          length;
     xmlAttr         *attr;
     const u_char    *value;
     qjs_xml_node_t  *node;
@@ -767,13 +766,19 @@ qjs_xml_node_attr_modify(JSContext *cx, JSValue current, const u_char *name,
         return -1;
     }
 
-    if (xmlValidateQName(name, 0) != 0) {
-        JS_ThrowTypeError(cx, "attribute name \"%s\" is not valid", name);
+    if (memchr(name->start, '\0', name->length) != NULL) {
+        JS_ThrowTypeError(cx, "attribute name contains NUL");
+        return -1;
+    }
+
+    if (xmlValidateQName(name->start, 0) != 0) {
+        JS_ThrowTypeError(cx, "attribute name \"%s\" is not valid",
+                          name->start);
         return -1;
     }
 
     if (JS_IsNullOrUndefined(setval)) {
-        attr = xmlHasProp(node->node, name);
+        attr = xmlHasProp(node->node, name->start);
 
         if (attr != NULL && attr->type == XML_ATTRIBUTE_NODE) {
             xmlRemoveProp(attr);
@@ -787,12 +792,18 @@ qjs_xml_node_attr_modify(JSContext *cx, JSValue current, const u_char *name,
         return -1;
     }
 
-    value = (const u_char *) JS_ToCString(cx, setval);
+    value = (const u_char *) JS_ToCStringLen(cx, &length, setval);
     if (value == NULL) {
         return -1;
     }
 
-    attr = xmlSetProp(node->node, name, value);
+    if (memchr(value, '\0', length) != NULL) {
+        JS_FreeCString(cx, (char *) value);
+        JS_ThrowTypeError(cx, "setval contains NUL");
+        return -1;
+    }
+
+    attr = xmlSetProp(node->node, name->start, value);
     JS_FreeCString(cx, (char *) value);
     if (attr == NULL) {
         qjs_throw_error(cx, "xmlSetProp() failed");
@@ -1098,12 +1109,11 @@ qjs_xml_node_get_own_property(JSContext *cx, JSPropertyDescriptor *pdesc,
         return -1;
     }
 
-    name.start = (u_char *) JS_AtomToCString(cx, prop);
+    name.start = (u_char *) qjs_atom_to_cstring_len(cx, &name.length, prop);
     if (name.start == NULL) {
         return -1;
     }
 
-    name.length = njs_strlen(name.start);
     node = current->node;
 
     if (name.length > 1 && name.start[0] == '$') {
@@ -1443,20 +1453,19 @@ qjs_xml_node_property_modify(JSContext *cx, JSValueConst obj, JSAtom atom,
     int        rc;
     njs_str_t  name, nm;
 
-    name.start = (u_char *) JS_AtomToCString(cx, atom);
+    name.start = (u_char *) qjs_atom_to_cstring_len(cx, &name.length, atom);
     if (name.start == NULL) {
         return -1;
     }
-
-    name.length = njs_strlen(name.start);
 
     if (name.length > 1 && name.start[0] == '$') {
         if (name.length > njs_length("$attr$")
             && njs_strncmp(&name.start[1], "attr$", njs_length("attr$")) == 0)
         {
             nm.start = name.start + njs_length("$attr$");
+            nm.length = name.length - njs_length("$attr$");
 
-            rc = qjs_xml_node_attr_modify(cx, obj, nm.start, value);
+            rc = qjs_xml_node_attr_modify(cx, obj, &nm, value);
 
             JS_FreeCString(cx, (char *) name.start);
 
@@ -1656,12 +1665,10 @@ qjs_xml_node_remove_children(JSContext *cx, JSValueConst this_val,
             return JS_EXCEPTION;
         }
 
-        name.start = (u_char *) JS_ToCString(cx, argv[0]);
+        name.start = (u_char *) JS_ToCStringLen(cx, &name.length, argv[0]);
         if (name.start == NULL) {
             return JS_EXCEPTION;
         }
-
-        name.length = njs_strlen(name.start);
 
     } else {
         name.start = NULL;
@@ -1686,21 +1693,26 @@ static JSValue
 qjs_xml_node_set_attribute(JSContext *cx, JSValueConst this_val,
     int argc, JSValueConst *argv)
 {
-    const u_char  *name;
+    int           rc;
+    njs_str_t     name;
 
     if (!JS_IsString(argv[0])) {
         JS_ThrowTypeError(cx, "\"name\" argument is not a string");
         return JS_EXCEPTION;
     }
 
-    name = (const u_char *) JS_ToCString(cx, argv[0]);
-
-    if (qjs_xml_node_attr_modify(cx, this_val, name, argv[1]) < 0) {
-        JS_FreeCString(cx, (char *) name);
+    name.start = (u_char *) JS_ToCStringLen(cx, &name.length, argv[0]);
+    if (name.start == NULL) {
         return JS_EXCEPTION;
     }
 
-    JS_FreeCString(cx, (char *) name);
+    rc = qjs_xml_node_attr_modify(cx, this_val, &name, argv[1]);
+
+    JS_FreeCString(cx, (char *) name.start);
+
+    if (rc < 0) {
+        return JS_EXCEPTION;
+    }
 
     return JS_UNDEFINED;
 }
@@ -1710,21 +1722,26 @@ static JSValue
 qjs_xml_node_remove_attribute(JSContext *cx, JSValueConst this_val,
     int argc, JSValueConst *argv)
 {
-    const u_char  *name;
+    int           rc;
+    njs_str_t     name;
 
     if (!JS_IsString(argv[0])) {
         JS_ThrowTypeError(cx, "\"name\" argument is not a string");
         return JS_EXCEPTION;
     }
 
-    name = (const u_char *) JS_ToCString(cx, argv[0]);
-
-    if (qjs_xml_node_attr_modify(cx, this_val, name, JS_UNDEFINED) < 0) {
-        JS_FreeCString(cx, (char *) name);
+    name.start = (u_char *) JS_ToCStringLen(cx, &name.length, argv[0]);
+    if (name.start == NULL) {
         return JS_EXCEPTION;
     }
 
-    JS_FreeCString(cx, (char *) name);
+    rc = qjs_xml_node_attr_modify(cx, this_val, &name, JS_UNDEFINED);
+
+    JS_FreeCString(cx, (char *) name.start);
+
+    if (rc < 0) {
+        return JS_EXCEPTION;
+    }
 
     return JS_UNDEFINED;
 }
@@ -1868,12 +1885,10 @@ qjs_xml_attr_get_own_property(JSContext *cx, JSPropertyDescriptor *pdesc,
         return -1;
     }
 
-    name.start = (u_char *) JS_AtomToCString(cx, prop);
+    name.start = (u_char *) qjs_atom_to_cstring_len(cx, &name.length, prop);
     if (name.start == NULL) {
         return -1;
     }
-
-    name.length = njs_strlen(name.start);
 
     for (attr = current->node->properties; attr != NULL; attr = attr->next) {
         if (attr->type != XML_ATTRIBUTE_NODE) {
@@ -1977,6 +1992,11 @@ qjs_xml_parse_ns_list(JSContext *cx, njs_str_t *src)
     size_t  n;
     u_char  *p, *end, *dst, **buf, **out;
 
+    if (memchr(src->start, '\0', src->length) != NULL) {
+        JS_ThrowTypeError(cx, "\"prefixes\" argument contains NUL");
+        return NULL;
+    }
+
     /*
      * The pointers and the writable copy of the list are allocated as a single
      * block, the copy follows the NULL terminated array of pointers to it.
@@ -1986,7 +2006,7 @@ qjs_xml_parse_ns_list(JSContext *cx, njs_str_t *src)
     n = 0;
     end = src->start + src->length;
 
-    for (p = src->start; p < end && *p != '\0'; /* void */) {
+    for (p = src->start; p < end; /* void */) {
         if (qjs_xml_ns_sep(*p)) {
             p++;
             continue;
@@ -1994,7 +2014,7 @@ qjs_xml_parse_ns_list(JSContext *cx, njs_str_t *src)
 
         n++;
 
-        while (p < end && *p != '\0' && !qjs_xml_ns_sep(*p)) {
+        while (p < end && !qjs_xml_ns_sep(*p)) {
             p++;
         }
     }

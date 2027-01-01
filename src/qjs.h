@@ -183,6 +183,29 @@ static inline JSValue qjs_new_error(JSContext *cx)
     return JS_NewObjectClass(cx, class_id);
 }
 
+/*
+ * JS_AtomToCStringLen() was introduced in Bellard QuickJS 2025-09-13 and
+ * QuickJS-NG 0.11.0, njs supports older releases of both engines.  This is
+ * what the upstream function does.
+ */
+static inline const char *
+qjs_atom_to_cstring_len(JSContext *cx, size_t *plen, JSAtom atom)
+{
+    JSValue      val;
+    const char   *str;
+
+    val = JS_AtomToString(cx, atom);
+    if (JS_IsException(val)) {
+        return NULL;
+    }
+
+    str = JS_ToCStringLen(cx, plen, val);
+
+    JS_FreeValue(cx, val);
+
+    return str;
+}
+
 #ifdef NJS_HAVE_QUICKJS_IS_SAME_VALUE
 #define qjs_is_same_value(cx, a, b) JS_IsSameValue(cx, a, b)
 #else
